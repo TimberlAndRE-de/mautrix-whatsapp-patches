@@ -14,7 +14,7 @@ See the [build, test and offline migration guide](ARCHIVE.md) before enabling or
 - Preserve ordinary messages with 24-hour, 7-day or 90-day expiry, including pending expiry jobs after a safe migration.
 - Keep normal messaging, edits, reactions, receipts and deliberate Matrix-side removal unchanged.
 
-See [candidate builds and release gates](BUILD.md). Automatic releases, deployment and upstream tracking are outside this change.
+See [candidate builds and release gates](BUILD.md). Review [stable upstream tracking](UPSTREAM.md) and the [deployment and rollback guide](DEPLOY.md). Never activate or live-test archive mode before informing affected participants and providing the matching source offer.
 
 Messages must already have reached Matrix; unavailable media and previously redacted events cannot be restored by this feature. With `network.disable_view_once: false` (upstream default), **uploaded WhatsApp view-once media remain accessible in the Matrix archive after viewing, WhatsApp deletion or expiration**. Tell all affected participants before enabling this. Set `network.disable_view_once: true` to keep the upstream notice instead of bridging these uploads. Matrix-native limited views keep their normal restrictions. Direct-media references depend on external availability. Local homeserver retention, storage and manual administrative actions are separate. Users of the bridge should understand its different retention behavior.
 
@@ -30,4 +30,4 @@ See [AGENTS.md](AGENTS.md), [upstream.lock.json](upstream.lock.json) and the [pr
 
 ## Licensing
 
-Upstream mautrix-whatsapp is AGPLv3; mautrix/go is MPL-2.0. Retain the respective notices and satisfy applicable source distribution requirements. See [licensing and distribution](LICENSE.md) for the patch terms and corresponding source. This project is not affiliated with the upstream maintainers or WhatsApp.
+Original project contributions are [AGPL-3.0-or-later](LICENSE). Upstream mautrix-whatsapp is AGPLv3; mautrix/go is MPL-2.0. Retain the respective notices and satisfy applicable source distribution requirements. See [licensing and distribution](LICENSE.md) for the patch terms and corresponding source. This project is not affiliated with the upstream maintainers or WhatsApp.

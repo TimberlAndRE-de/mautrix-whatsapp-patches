@@ -33,7 +33,8 @@ def prepare(name, source):
     sha = source["commit"]
     git("init", "-q", "--object-format=sha1")
     git("fetch", "--depth=1", "--no-tags", source["repository"],
-        "refs/tags/" + source["version"] if name == "mx" else sha)
+        "refs/tags/" + source["version"] if name == "mx" else
+        "refs/tags/" + source["release_tag"] if "release_tag" in source else sha)
     git("checkout", "-q", "--detach", "FETCH_HEAD")
     if git("rev-parse", "HEAD").decode().strip() != sha:
         sys.exit("Unexpected commit")
@@ -48,6 +49,12 @@ def prepare(name, source):
 
 
 mx = lock["mautrix_go"]
+if "release_tag" in lock["whatsapp"]:
+    from tracker import proposal
+    wa = lock["whatsapp"]
+    if proposal(dict(tag=wa["release_tag"], commit=wa["commit"], version=wa["version"],
+                     go_commit=mx["commit"], go_version=mx["version"]))["whatsapp"] != wa:
+        sys.exit("Inconsistent stable pin")
 prepare("mx", mx)
 prepare("wa", lock["whatsapp"])
 mod = dest / "wa/go.mod"

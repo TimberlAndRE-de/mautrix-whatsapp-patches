@@ -39,11 +39,13 @@ grep -q 'synthetic image' "$tmp/media.go"
 printf '{"Replace":{"%s":"%s/queue.go","%s":"%s/media.go"}}' "$q" "$tmp" "$media" "$tmp" >"$tmp/overlay.json"
 go test -count=1 -v -vet=off -overlay "$tmp/overlay.json" -tags goolm,archive_test ./pkg/connector
 sha=$(awk -F'"' '/"commit"/ {print $4; exit}' ../upstream.lock.json)
-go build -trimpath -buildvcs=false -tags goolm -ldflags="-X main.Commit=$sha" -o "$tmp/bridge" ./cmd/mautrix-whatsapp
+tag=$(awk -F'"' '/"release_tag"/ {print $4; exit}' ../upstream.lock.json)
+expected=$(awk -F'"' '/"version"/ {print $4; exit}' ../upstream.lock.json)
+go build -trimpath -buildvcs=false -tags goolm -ldflags="-X main.Commit=$sha -X main.Tag=${tag:-unknown}" -o "$tmp/bridge" ./cmd/mautrix-whatsapp
 cd "$tmp"
 ./bridge --version >version
 cat version
-grep -Fq 'v26.12+dev.a9431b77' version
+grep -Fq "mautrix-whatsapp $expected " version
 ./bridge -e -c sample.yaml
 grep -qx '    disable_view_once: false' sample.yaml
 grep -qx '    preserve_messages: false' sample.yaml

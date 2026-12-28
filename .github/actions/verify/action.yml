@@ -1,0 +1,54 @@
+name: Verify candidate
+description: Shared release and upstream compatibility checks
+outputs:
+  stage:
+    description: Last verification stage reached
+    value: ${{ steps.patch.outcome != 'success' && 'patch' || steps.database.outcome != 'success' && 'database' || steps.test-build-smoke.outcome != 'success' && 'test-build-smoke' || steps.registry.outcome != 'success' && 'registry' || 'rollback' }}
+runs:
+  using: composite
+  steps:
+    - name: Strict checkout and patches
+      id: patch
+      shell: bash
+      run: python3 check_checkout.py work/fresh
+    - name: Exercise PostgreSQL retirement on a disposable database
+      id: database
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m venv work/venv
+        work/venv/bin/pip install --only-binary=:all: --require-hashes -r /dev/stdin <<'REQ'
+        psycopg==3.3.11 --hash=sha256:df7bcaeacddfe33dd05bf8d83b1ea575af3a1f79346f6a675f5f78d32eccc94e
+        typing_extensions==4.15.0 --hash=sha256:f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548
+        REQ
+        export PGHOST=127.0.0.1 PGUSER=postgres
+        PGPASSWORD=$(openssl rand -hex 24)
+        export PGPASSWORD POSTGRES_PASSWORD="$PGPASSWORD"
+        cid=$(docker run --rm -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685)
+        trap 'docker stop "$cid"' EXIT
+        PGPORT=$(docker port "$cid" 5432/tcp | cut -d: -f2)
+        export PGPORT
+        for _ in {1..30}; do
+          docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres && break
+          sleep 1
+        done
+        work/venv/bin/python check_postgres.py
+        # The container was created above and has no persistent mounts.
+        docker exec "$cid" createdb -U postgres fixture
+        docker exec "$cid" psql -U postgres -d fixture -v ON_ERROR_STOP=1 -c           "CREATE TABLE message (mxid text); INSERT INTO message VALUES ('synthetic');"
+        docker exec "$cid" pg_dump -U postgres -Fc -f /tmp/backup.dump fixture
+        docker exec "$cid" createdb -U postgres restored
+        docker exec "$cid" pg_restore -U postgres --exit-on-error -d restored /tmp/backup.dump
+        test "$(docker exec "$cid" psql -U postgres -d restored -Atc 'SELECT mxid FROM message')" = synthetic
+    - name: Verify patches, test, build and smoke
+      id: test-build-smoke
+      shell: bash
+      run: python3 candidate.py build
+    - name: Verify pull from isolated local registry
+      id: registry
+      shell: bash
+      run: python3 check_registry.py
+    - name: Rehearse offline backup and rollback
+      id: rollback
+      shell: bash
+      run: python3 rehearse.py

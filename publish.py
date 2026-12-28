@@ -6,6 +6,7 @@ import subprocess
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from source_offer import verify_offer
 from candidate import IMAGE, PACKAGE, REPO, TAG, output, require, run, smoke
 
 
@@ -60,6 +61,7 @@ def publish(env):
     authorize(env)
     run("docker", "load", "--input", "candidate.tar")
     require(smoke(IMAGE) == env["TESTED_ID"], "Different image from build job")
+    verify_offer(env["TESTED_ID"], env["SOURCE_BASE_URL"])
     actor, token = env["GITHUB_ACTOR"], env["GH_TOKEN"]
     subprocess.run(["docker", "login", "ghcr.io", "-u", actor, "--password-stdin"],
                    input=token, text=True, check=True)

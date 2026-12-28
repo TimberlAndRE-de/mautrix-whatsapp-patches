@@ -1,15 +1,22 @@
 # Licensing and distribution review
 
-This PR proposes the following terms for maintainer acceptance. The repository
-had no standalone license grant on the base commit. Confirm rights to license
-the original build, documentation and test contributions before approving any
-distribution. A version string or OCI label cannot grant those rights.
+Copyright (C) 2026 mautrix-whatsapp-patches contributors.
+
+The original work in this repository is free software. You may redistribute
+and/or modify it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the License,
+or (at your option) any later version (SPDX AGPL-3.0-or-later). It is provided
+without any warranty, including implied warranties of merchantability or
+fitness for a particular purpose. See [LICENSE](LICENSE) for the full text.
+
+Upstream files, modifications to MPL-covered files and third-party material
+retain their respective terms. The grant above does not relicense them.
 
 | Covered material | Terms and source |
 | --- | --- |
 | WhatsApp patch, tests and modified WhatsApp files | AGPL-3.0-or-later per the source headers. Keep the [exact AGPLv3 text](https://github.com/mautrix/whatsapp/blob/a9431b77bcd0c920e078443065581a9c0191d645/LICENSE) and notices. |
 | Framework patch, tests and modified mautrix/go files | MPL-2.0 at file level. Keep the [exact MPL text](https://github.com/mautrix/go/blob/20ca3e3364a18c58b6d333e7f19c024f856c6641/LICENSE) and notices. |
-| Independent original packaging and documentation | Proposed AGPL-3.0-or-later, subject to rights-holder confirmation. |
+| Independent original packaging and documentation | AGPL-3.0-or-later under the grant above. |
 | Go dependencies and Alpine packages | Their own licenses and notices apply. The image label describes the patched programs only. |
 
 The upstream [exceptions](https://github.com/mautrix/whatsapp/blob/a9431b77bcd0c920e078443065581a9c0191d645/LICENSE.exceptions)
@@ -17,7 +24,7 @@ name Beeper and Element for specific embedding and bundling uses, conditioned
 on public availability of modifications under AGPLv3 or later. This project
 does not rely on either exception.
 
-Before authorizing publication:
+Before authorizing publication follow [BUILD.md](BUILD.md) and these checks.
 
 1. Review the modified files, dates, licenses and notices with the rights
    holders. Retain all original copyright and license statements. Confirm

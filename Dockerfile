@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go version -m /out > /modules && grep -F '../mx' /modules && \
     (cd wa && go mod vendor -o /src/wa/vendor)
 COPY recipe/ recipe/
-RUN test -s wa/vendor/modules.txt && test -s recipe/NOTICES.md && \
+RUN cmp recipe/LICENSE wa/LICENSE && test -s wa/vendor/modules.txt && test -s recipe/NOTICES.md && \
     tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf /source.tar wa mx recipe upstream.lock.json verify.sh && \
     gzip -n /source.tar
 
@@ -29,7 +29,7 @@ RUN apk add --no-cache ffmpeg su-exec ca-certificates olm bash jq curl yq-go lot
 COPY --from=build /out /usr/bin/mautrix-whatsapp
 COPY --from=build --chmod=755 /src/wa/docker-run.sh /docker-run.sh
 COPY --from=build /source.tar.gz /usr/share/mautrix-whatsapp/
-COPY recipe/NOTICES.md wa/LICENSE wa/LICENSE.exceptions /usr/share/mautrix-whatsapp/
+COPY recipe/LICENSE.md recipe/NOTICES.md wa/LICENSE wa/LICENSE.exceptions /usr/share/mautrix-whatsapp/
 COPY mx/LICENSE /usr/share/mautrix-whatsapp/MPL-2.0
 VOLUME /data
 CMD ["/docker-run.sh"]

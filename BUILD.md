@@ -14,6 +14,8 @@ python3 check_checkout.py work/fresh
 python3 candidate.py build
 python3 candidate.py smoke
 python3 check_registry.py
+python3 rehearse.py
+python3 source_offer.py
 ```
 
 The registry test runs a pinned, disposable Distribution container with the
@@ -64,17 +66,20 @@ docker rm -v "$cid"
 tar -tzf source.tar.gz
 ```
 
-See [LICENSE.md](LICENSE.md) before distribution. The program version remains
+For local review, source_offer.py extracts the archive and SHA256SUMS into a
+new work/source directory. Keep a digest-to-source-URL record for each
+published image. Retain all historical URLs and the license texts even after
+rollback. See [LICENSE.md](LICENSE.md) before distribution. The program version remains
 v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
 
 ## Manual GHCR gate
 
 1. Review the licenses, source availability, release commit, change notices,
-   pinned dependencies and tests. Confirm the repository license choice and
+   pinned dependencies and tests. Verify licensing and third-party notices and
    the plan for giving participants access to the matching archive. Do not
    authorize publication until these checks pass. Record approval by setting
    the protected ghcr environment variable DISTRIBUTION_SHA to the full
-   reviewed main commit after confirming the license grants and exclusive
+   reviewed main commit after checking the project grant in LICENSE and exclusive
    write access. Without the matching value the script stops before login.
    No deployment is involved.
 2. This personal repository uses single-owner approval. Protect main and
@@ -83,9 +88,17 @@ v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
    **Prevent self-review** unchecked and disable administrator bypass. Keep
    DISTRIBUTION_SHA scoped to ghcr. Restrict package write access to this
    workflow and protect workflow edits. Keep package visibility consistent
-   with source availability. If required reviewers are unavailable, stop.
+   with source availability. Set SOURCE_BASE_URL in ghcr to an operator-controlled
+   public HTTPS directory without credentials, redirects or query parameters.
+   If required reviewers are unavailable, stop.
 3. The owner manually dispatches Patched bridge on main with the exact lock
-   tag and publish enabled. After verification, inspect the run, commit and
+   tag and publish enabled. Before environment approval download the same-run
+   matching-source artifact, unpack its outer ZIP and check sha256sum -c SHA256SUMS.
+   Place the unchanged version-and-hash named archive and checksum at
+   SOURCE_BASE_URL under durable public access. Never reuse a filename for other
+   bytes. Confirm an anonymous download and record its URL for the participant
+   notice. The two-day Actions artifact is temporary handoff storage only.
+   Inspect the run, commit and
    image ID, then separately approve the pending ghcr deployment. The same
    owner's login and numeric account ID must match the dispatch and approval.
    A collaborator cannot dispatch or approve, regardless of permission level.
@@ -93,8 +106,10 @@ v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
    stale main or retry fails closed. For a new attempt review the exact SHA
    again and start a fresh run. Clear DISTRIBUTION_SHA after the decision.
 4. Only the dependent publish job has package write permission. It downloads
-   the same-run artifact, checks the tested image ID, repeats offline smoke
-   and checks the authenticated registry. Only explicit missing-manifest or
+   the same-run image artifact, checks the tested image ID, repeats offline smoke,
+   compares the anonymous HTTPS download byte-for-byte with the embedded
+   source before login and stops on a missing or different file. It then
+   checks the authenticated registry. Only explicit missing-manifest or
    missing-repository responses allow the single versioned push. The job
    pulls that tag back, compares IDs and repeats smoke. Record the digest.
    No latest tag, automatic GitHub Release, merge or deployment is implemented.
