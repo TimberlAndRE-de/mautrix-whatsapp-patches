@@ -1,0 +1,316 @@
+diff --git a/bridgev2/archive_test.go b/bridgev2/archive_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d1d8f716a3c4aded9744451d69f2f99977908ad
+--- /dev/null
++++ b/bridgev2/archive_test.go
+@@ -0,0 +1,156 @@
++// SPDX-License-Identifier: MPL-2.0
++package bridgev2
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	"testing"
++	"time"
++
++	_ "github.com/mattn/go-sqlite3"
++	"go.mau.fi/util/dbutil"
++
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/bridgev2/database"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++	"maunium.net/go/mautrix/event"
++	"maunium.net/go/mautrix/id"
++)
++
++type archiveBot struct {
++	MatrixAPI
++	redacted []id.EventID
++}
++
++func (b *archiveBot) SendMessage(_ context.Context, _ id.RoomID, typ event.Type, c *event.Content, _ *MatrixSendExtra) (*mautrix.RespSendEvent, error) {
++	if typ != event.EventRedaction {
++		panic(typ)
++	}
++	b.redacted = append(b.redacted, c.Parsed.(*event.RedactionEventContent).Redacts)
++	return &mautrix.RespSendEvent{}, nil
++}
++
++func TestArchiveExpiry(t *testing.T) {
++	ctx := t.Context()
++	check := func(err error) {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	raw, err := sql.Open("sqlite3", ":memory:")
++	check(err)
++	defer raw.Close()
++	raw.SetMaxOpenConns(1)
++	db, err := dbutil.NewWithDB(raw, "sqlite3")
++	check(err)
++	d := database.New("test", database.MetaTypes{}, db)
++	check(d.Upgrade(ctx))
++	bot := &archiveBot{}
++	br := &Bridge{DB: d, Bot: bot}
++	p := &Portal{Bridge: br, Portal: &database.Portal{MXID: "!test:example.invalid"}}
++	p.ID = "chat"
++	check(d.Portal.Insert(ctx, p.Portal))
++	restart := func(enabled bool) {
++		br = &Bridge{DB: d, Bot: bot, PreserveMessages: enabled}
++		br.DisappearLoop = &DisappearLoop{br: br}
++		p.Bridge = br
++	}
++	count := func(want int) {
++		var n int
++		check(raw.QueryRow("SELECT count(*) FROM disappearing_message").Scan(&n))
++		if n != want {
++			t.Fatalf("jobs %d want %d", n, want)
++		}
++	}
++	restart(false)
++	past := time.Unix(1000000, 0)
++	ds := database.DisappearingSetting{Type: event.DisappearingTypeAfterSend, Timer: 24 * time.Hour}
++	for i := range 205 {
++		p.scheduleOutgoingDisappearingMessage(ctx, &database.Message{MXID: id.EventID(fmt.Sprintf("$old%d", i)), Timestamp: past}, ds)
++	}
++	count(205)
++	restart(true)
++	dl := br.DisappearLoop
++	for _, days := range []int{1, 7, 90} {
++		ds.Timer = time.Duration(days) * 24 * time.Hour
++		p.scheduleOutgoingDisappearingMessage(ctx, &database.Message{MXID: "$sent", Timestamp: past}, ds)
++		check(dl.Add(ctx, &database.DisappearingMessage{RoomID: p.MXID, EventID: "$received", DisappearingSetting: ds.StartingAt(past)}))
++	}
++	count(205)
++	for _, enabled := range []bool{false, true} {
++		br.PreserveMessages = enabled
++		br.Matrix = archiveMatrix{}
++		br.ghostsByID = map[networkid.UserID]*Ghost{"": {}}
++		out := &compileBatchOutput{}
++		p.compileBatchMessage(ctx, &UserLogin{}, &BackfillMessage{ID: "multi", Timestamp: past, ConvertedMessage: &ConvertedMessage{Disappear: ds, Parts: []*ConvertedMessagePart{
++			{ID: "a", Content: &event.MessageEventContent{MsgType: event.MsgText}},
++			{ID: "b", Content: &event.MessageEventContent{MsgType: event.MsgImage, URL: "mxc://example.invalid/media"}},
++		}}}, out, true)
++		if len(out.DBMessages) != 2 || len(out.Events) != 2 || enabled != (len(out.Disappear) == 0) {
++			t.Fatal("backfill")
++		}
++		if enabled {
++			for _, msg := range out.DBMessages {
++				check(d.Message.Insert(ctx, msg))
++			}
++			parts, err := d.Message.GetAllPartsByID(ctx, "", "multi")
++			check(err)
++			if len(parts) != 2 {
++				t.Fatal("lost mapping")
++			}
++		}
++	}
++	check(dl.Add(ctx, &database.DisappearingMessage{RoomID: p.MXID, EventID: "$limited", Timestamp: past, DisappearingSetting: database.DisappearingSetting{Type: "view_limited", DisappearAt: past.Add(48 * time.Hour)}}))
++	restart(true)
++	jobs, err := d.DisappearingMessage.GetUpcoming(ctx, time.Hour, 200, br.PreserveMessages)
++	check(err)
++	if len(jobs) != 1 || jobs[0].EventID != "$limited" {
++		t.Fatal("limited job starved")
++	}
++	all, err := d.DisappearingMessage.GetUpcoming(ctx, time.Hour, 500, false)
++	check(err)
++	br.DisappearLoop.sleepAndDisappear(ctx, all...)
++	if fmt.Sprint(bot.redacted) != "[$limited]" {
++		t.Fatal(bot.redacted)
++	}
++	count(205)
++	parts, err := d.Message.GetAllPartsByID(ctx, "", "multi")
++	check(err)
++	if len(parts) != 2 {
++		t.Fatal("lost multipart after restart")
++	}
++	br.ghostsByID = map[networkid.UserID]*Ghost{"": {}}
++	if !p.handleRemoteMessageRemove(ctx, &UserLogin{}, archiveRemoval{}).Success {
++		t.Fatal("explicit removal failed")
++	}
++	parts, err = d.Message.GetAllPartsByID(ctx, "", "multi")
++	check(err)
++	if len(parts) != 0 || len(bot.redacted) != 3 {
++		t.Fatal("expected redaction of both parts and mapping removal")
++	}
++	restart(false)
++	br.DisappearLoop.sleepAndDisappear(ctx, all[0])
++	count(204)
++	if len(bot.redacted) != 4 {
++		t.Fatal(bot.redacted)
++	}
++	restart(true)
++	if !p.redactMessageParts(ctx, []*database.Message{{MXID: "$part1"}, {MXID: "$part2"}}, bot, past, "", false).Success || len(bot.redacted) != 6 {
++		t.Fatal("unrelated redactions blocked")
++	}
++}
++
++type archiveRemoval struct{ RemoteEvent }
++
++func (archiveRemoval) GetSender() EventSender                { return EventSender{} }
++func (archiveRemoval) GetTargetMessage() networkid.MessageID { return "multi" }
++
++type archiveMatrix struct{ MatrixConnector }
++
++func (archiveMatrix) GenerateDeterministicEventID(_ id.RoomID, _ networkid.PortalKey, _ networkid.MessageID, part networkid.PartID) id.EventID {
++	return id.EventID("$" + part)
++}
++func (*archiveBot) GetMXID() id.UserID   { return "@bot:example.invalid" }
++func (*archiveBot) IsDoublePuppet() bool { return false }
+diff --git a/bridgev2/bridge.go b/bridgev2/bridge.go
+index 80ba140cbfbd52dcbb847bde8cc75a0c262d0b8b..4a3ac8b12c8c4b9eb9774563f8347ed2e4000652 100644
+--- a/bridgev2/bridge.go
++++ b/bridgev2/bridge.go
+@@ -8,6 +8,7 @@ package bridgev2
+ 
+ import (
+ 	"context"
++	"database/sql"
+ 	"errors"
+ 	"fmt"
+ 	"sync"
+@@ -42,7 +43,8 @@ type Bridge struct {
+ 	Commands CommandProcessor
+ 	Config   *bridgeconfig.BridgeConfig
+ 
+-	DisappearLoop *DisappearLoop
++	PreserveMessages bool // Set by the connector during Init, before any workers start.
++	DisappearLoop    *DisappearLoop
+ 
+ 	usersByMXID    map[id.UserID]*User
+ 	userLoginsByID map[networkid.UserLoginID]*UserLogin
+@@ -181,6 +183,34 @@ func (br *Bridge) SetBackgroundCtx(ctx context.Context) {
+ 	br.BackgroundCtx, br.cancelBackgroundCtx = context.WithCancel(ctx)
+ }
+ 
++// Record protection before either connector can process events. Only an empty
++// protected queue permits returning to normal timer handling.
++func (br *Bridge) checkArchiveTransition(ctx context.Context) error {
++	const key database.Key = "whatsapp_archive_active"
++	if br.PreserveMessages {
++		return br.DB.KV.SetWithError(ctx, key, "1")
++	}
++	return br.DB.DoTxn(ctx, nil, func(ctx context.Context) error {
++		_, err := br.DB.KV.GetWithError(ctx, key)
++		if errors.Is(err, sql.ErrNoRows) {
++			return nil
++		}
++		if err != nil {
++			return err
++		}
++		var pending bool
++		err = br.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM disappearing_message
++			WHERE bridge_id=$1 AND type <> 'view_limited')`, br.DB.BridgeID).Scan(&pending)
++		if err != nil {
++			return err
++		}
++		if pending {
++			return errors.New("cannot disable network.preserve_messages with protected jobs pending: re-enable or complete the offline archive migration")
++		}
++		return br.DB.KV.DeleteWithError(ctx, key)
++	})
++}
++
+ func (br *Bridge) StartConnectors(ctx context.Context) error {
+ 	br.Log.Info().Msg("Starting bridge")
+ 	br.stopping.Store(false)
+@@ -195,6 +225,9 @@ func (br *Bridge) StartConnectors(ctx context.Context) error {
+ 			return DBUpgradeError{Err: err, Section: "main"}
+ 		}
+ 	}
++	if err := br.checkArchiveTransition(ctx); err != nil {
++		return fmt.Errorf("archive safety check failed: %w", err)
++	}
+ 	if !br.Background {
+ 		didSplitPortals, postMigrate, err := br.MigrateToSplitPortals(ctx)
+ 		if errors.Is(err, ErrCannotDisableSplitPortals) {
+diff --git a/bridgev2/database/disappear.go b/bridgev2/database/disappear.go
+index 166393137dec59cbe2353da1ccc9dbb2330a13fe..f044df58b2022178509e9ca532736aa03729f846 100644
+--- a/bridgev2/database/disappear.go
++++ b/bridgev2/database/disappear.go
+@@ -119,6 +119,7 @@ const (
+ 	getUpcomingDisappearingMessagesQuery = `
+ 		SELECT bridge_id, mx_room, mxid, timestamp, type, timer, disappear_at
+ 		FROM disappearing_message WHERE bridge_id = $1 AND disappear_at IS NOT NULL AND disappear_at < $2
++		AND (NOT $4 OR type='view_limited')
+ 		ORDER BY disappear_at LIMIT $3
+ 	`
+ 	deleteDisappearingMessageQuery = `
+@@ -176,8 +177,8 @@ func (dmq *DisappearingMessageQuery) StartAllBeforeFrom(ctx context.Context, roo
+ 	return dmq.QueryMany(ctx, startRecipientReadDisappearingMessagesQuery, startTS.UnixNano(), dmq.BridgeID, roomID, beforeTS.UnixNano(), senderID, matchesSender)
+ }
+ 
+-func (dmq *DisappearingMessageQuery) GetUpcoming(ctx context.Context, duration time.Duration, limit int) ([]*DisappearingMessage, error) {
+-	return dmq.QueryMany(ctx, getUpcomingDisappearingMessagesQuery, dmq.BridgeID, time.Now().Add(duration).UnixNano(), limit)
++func (dmq *DisappearingMessageQuery) GetUpcoming(ctx context.Context, duration time.Duration, limit int, limitedOnly bool) ([]*DisappearingMessage, error) {
++	return dmq.QueryMany(ctx, getUpcomingDisappearingMessagesQuery, dmq.BridgeID, time.Now().Add(duration).UnixNano(), limit, limitedOnly)
+ }
+ 
+ func (dmq *DisappearingMessageQuery) Delete(ctx context.Context, eventID id.EventID) error {
+diff --git a/bridgev2/disappear.go b/bridgev2/disappear.go
+index 4fbeb0a95f60bd2efa28985cd750fc2b60c97dc5..28e62777957a62343c161a2457e30bfd4b877f26 100644
+--- a/bridgev2/disappear.go
++++ b/bridgev2/disappear.go
+@@ -40,7 +40,7 @@ func (dl *DisappearLoop) Start() {
+ 		nextCheck := time.Now().Add(DisappearCheckInterval)
+ 		dl.nextCheck.Store(&nextCheck)
+ 		const MessageLimit = 200
+-		messages, err := dl.br.DB.DisappearingMessage.GetUpcoming(ctx, DisappearCheckInterval, MessageLimit)
++		messages, err := dl.br.DB.DisappearingMessage.GetUpcoming(ctx, DisappearCheckInterval, MessageLimit, dl.br.PreserveMessages)
+ 		if err != nil {
+ 			log.Err(err).Msg("Failed to get upcoming disappearing messages")
+ 		} else if len(messages) > 0 {
+@@ -89,11 +89,17 @@ func (dl *DisappearLoop) Stop() {
+ }
+ 
+ func (dl *DisappearLoop) StartAllBefore(ctx context.Context, roomID id.RoomID, beforeTS time.Time) {
++	if dl.br.PreserveMessages {
++		return
++	}
+ 	startedMessages, err := dl.br.DB.DisappearingMessage.StartAllBefore(ctx, roomID, beforeTS)
+ 	dl.start(ctx, startedMessages, err)
+ }
+ 
+ func (dl *DisappearLoop) StartAllBeforeFrom(ctx context.Context, roomID id.RoomID, beforeTS, startTS time.Time, senderID networkid.UserID, matchesSender bool) {
++	if dl.br.PreserveMessages {
++		return
++	}
+ 	startedMessages, err := dl.br.DB.DisappearingMessage.StartAllBeforeFrom(ctx, roomID, beforeTS, startTS, senderID, matchesSender)
+ 	dl.start(ctx, startedMessages, err)
+ }
+@@ -115,6 +121,9 @@ func (dl *DisappearLoop) start(ctx context.Context, startedMessages []*database.
+ }
+ 
+ func (dl *DisappearLoop) Add(ctx context.Context, dm *database.DisappearingMessage) error {
++	if dl.br.PreserveMessages && dm.Type != "view_limited" {
++		return nil
++	}
+ 	err := dl.br.DB.DisappearingMessage.Put(ctx, dm)
+ 	if err != nil {
+ 		zerolog.Ctx(ctx).Err(err).
+@@ -137,6 +146,9 @@ func (dl *DisappearLoop) schedule(ctx context.Context, dms ...*database.Disappea
+ 
+ func (dl *DisappearLoop) sleepAndDisappear(ctx context.Context, dms ...*database.DisappearingMessage) {
+ 	for _, msg := range dms {
++		if dl.br.PreserveMessages && msg.Type != "view_limited" {
++			continue
++		}
+ 		timeUntilDisappear := time.Until(msg.DisappearAt)
+ 		if timeUntilDisappear <= 0 {
+ 			if ctx.Err() != nil {
+diff --git a/bridgev2/portalbackfill.go b/bridgev2/portalbackfill.go
+index a1b69e4f1e1e1e9793da709209204911400f3441..2874c5e887d61ca27b0eb15d47fae3909e3330d9 100644
+--- a/bridgev2/portalbackfill.go
++++ b/bridgev2/portalbackfill.go
+@@ -554,7 +554,7 @@ func (portal *Portal) compileBatchMessage(ctx context.Context, source *UserLogin
+ 			prevThreadEvent.MXID = evtID
+ 			out.PrevThreadEvents[*msg.ThreadRoot] = evtID
+ 		}
+-		if msg.Disappear.Type != event.DisappearingTypeNone {
++		if msg.Disappear.Type != event.DisappearingTypeNone && (!portal.Bridge.PreserveMessages || msg.Disappear.Type == "view_limited") {
+ 			if msg.Disappear.Type == event.DisappearingTypeAfterSend && msg.Disappear.DisappearAt.IsZero() {
+ 				msg.Disappear.DisappearAt = msg.Timestamp.Add(msg.Disappear.Timer)
+ 			}

@@ -2,7 +2,7 @@
 
 ## Mission and baseline
 
-Maintain a small independent patch set, not a long-lived fork. Preserve ordinary already-bridged messages and uploaded media in Matrix when WhatsApp requests deletion or expiry. Initial upstream commit: a9431b77bcd0c920e078443065581a9c0191d645 (v26.12+dev.a9431b77); mautrix/go v0.34.0. See upstream.lock.json. Use strict ordered unified patches and pin exact source/dependencies. If framework changes are necessary, patch the exact dependency in a reproducible temporary build tree, not the global Go module cache.
+Maintain a small independent patch set, not a long-lived fork. Preserve already-bridged messages and uploaded media, including legitimately delivered WhatsApp view-once uploads, in Matrix when WhatsApp requests deletion or expiry. Initial upstream commit: a9431b77bcd0c920e078443065581a9c0191d645 (v26.12+dev.a9431b77); mautrix/go v0.34.0. See upstream.lock.json. Use strict ordered unified patches and pin exact source/dependencies. If framework changes are necessary, patch the exact dependency in a reproducible temporary build tree, not the global Go module cache.
 
 ## Functional requirements
 
@@ -10,7 +10,7 @@ Maintain a small independent patch set, not a long-lived fork. Preserve ordinary
 - Handle incoming REVOKE, DeleteForMe, and applicable explicit chat deletion successfully without redacting Matrix messages or removing their mappings. Preserve permitted local history when groups end without bypassing membership/access controls.
 - Preserve normal incoming/outgoing messaging, edits, reactions, receipt sync and deliberate Matrix-side removal.
 - Audit timer scheduling, existing pending jobs, backfill, outgoing bridged messages, portal settings and final redaction paths. While enabled, prevent automatic expiry and new expiry jobs; protect already queued and overdue entries before startup processing. Do not silently discard DB records on startup. Design a documented, explicit, backed-up cleanup/migration for obsolete timer jobs; prevent accidental catch-up deletion if disabled or rolled back. Never delete message mappings or actual Matrix events as cleanup.
-- Distinguish ordinary disappearing messages from view-once/limited-view media; do not change view-once behavior in the initial scope. No recovery of previously redacted, unreceived or unavailable content. Local retention, admin actions and storage policy remain outside bridge guarantees.
+- Retain successfully uploaded WhatsApp view-once media in archive mode with network.disable_view_once: false. Honor true and leave unrelated Matrix-native limited-view processing intact. Notify participants before enabling. Never change WhatsApp access or decryption. Refuse ambiguous cleanup. Persist a scoped marker and block deactivation with pending protected jobs before starting connectors. Require offline preflight before running older binaries. No recovery of previously redacted, unreceived or unavailable content. Local retention, admin actions and storage policy remain outside bridge guarantees.
 - Make the changed retention behavior clear to bridge users; never add covert retention, export or collection features.
 
 ## Engineering
