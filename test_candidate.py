@@ -55,29 +55,45 @@ class BuildTests(unittest.TestCase):
 class PublicationTests(unittest.TestCase):
     env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                GITHUB_REPOSITORY=candidate.REPO, GITHUB_RUN_ATTEMPT="1",
-               GITHUB_RUN_ID="1", GITHUB_ACTOR="requester", RELEASE_TAG=candidate.TAG,
+               GITHUB_RUN_ID="1", GITHUB_ACTOR="TimberlAndRE-de", GITHUB_ACTOR_ID="42",
+               RELEASE_TAG=candidate.TAG,
                DISTRIBUTION_SHA="commit", GITHUB_SHA="commit", TESTED_ID="tested")
 
-    def test_manual_gate(self):
+    @patch("publish.output", side_effect=AssertionError("unexpected command before manual gate"))
+    def test_manual_gate(self, _):
         for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_RUN_ATTEMPT", "2"),
+                           ("GITHUB_EVENT_NAME", "push"), ("GITHUB_ACTOR", "collaborator"),
                            ("GITHUB_REF", "refs/heads/topic"), ("GITHUB_REPOSITORY", "fork"),
-                           ("DISTRIBUTION_SHA", ""), ("RELEASE_TAG", "latest")):
+                           ("DISTRIBUTION_SHA", "old"), ("DISTRIBUTION_SHA", ""), ("RELEASE_TAG", "latest")):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 publish.authorize(dict(self.env, **{key: value}))
 
+    approval = {"state": "approved", "user": {"login": "timberlandre-de", "id": 42},
+                "environments": [{"name": "ghcr"}]}
+
     @patch("publish.output", return_value="commit")
-    def test_review(self, _):
-        for actor, role in (("requester", "admin"), ("reviewer", "write"), ("reviewer", "maintain")):
-            reviews = [{"state": "approved", "user": {"login": actor},
-                        "environments": [{"name": "ghcr"}]}]
-            with patch("publish.api", side_effect=[{"sha": "commit"}, reviews, {"role_name": role}]):
-                if role == "maintain":
-                    publish.authorize(self.env)
-                else:
-                    with self.assertRaises(RuntimeError):
-                        publish.authorize(self.env)
-        for responses in ([{"sha": "old"}], [{"sha": "commit"}, []]):
-            with patch("publish.api", side_effect=responses), self.assertRaises(RuntimeError):
+    def test_owner_dispatch_and_separate_environment_approval(self, _):
+        reviews = [dict(self.approval, environments=[{"name": "other"}]), self.approval]
+        with patch("publish.api", side_effect=[{"sha": "commit"}, reviews]) as api:
+            publish.authorize(self.env)
+            self.assertEqual([call.args[0] for call in api.call_args_list],
+                             ["commits/main", "actions/runs/1/approvals"])
+
+    @patch("publish.output", return_value="commit")
+    def test_environment_gate(self, _):
+        rejected = dict(self.approval, state="rejected")
+        for reviews in ([], [rejected], [self.approval, rejected],
+                        [dict(self.approval, environments=[{"name": "other"}])],
+                        [dict(self.approval, user={"login": "collaborator", "id": 42})],
+                        [dict(self.approval, user={"login": "TimberlAndRE-de", "id": 43})]):
+            with self.subTest(reviews=reviews), patch("publish.api", side_effect=[
+                    {"sha": "commit"}, reviews]), self.assertRaises(RuntimeError):
+                publish.authorize(self.env)
+
+    def test_stale_revision(self):
+        for checkout, main in (("commit", "old"), ("old", "commit")):
+            with patch("publish.output", return_value=checkout), patch(
+                    "publish.api", return_value={"sha": main}), self.assertRaises(RuntimeError):
                 publish.authorize(self.env)
 
     @patch("publish.authorize")

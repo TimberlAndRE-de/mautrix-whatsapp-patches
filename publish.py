@@ -14,6 +14,8 @@ def api(path):
 
 
 def authorize(env):
+    owner = REPO.split("/", 1)[0].lower()
+    require(env["GITHUB_ACTOR"].lower() == owner, "Only the repository owner may dispatch")
     require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
             env["GITHUB_REF"] == "refs/heads/main" and
             env["GITHUB_REPOSITORY"].lower() == REPO.lower() and
@@ -23,17 +25,12 @@ def authorize(env):
     require(output("git", "rev-parse", "HEAD") == env["GITHUB_SHA"] ==
             api("commits/main")["sha"], "Stale or unexpected revision")
     reviews = api(f"actions/runs/{env['GITHUB_RUN_ID']}/approvals")
-    for review in reviews:
-        if review["state"] != "approved" or not any(
-                e["name"] == "ghcr" for e in review["environments"]):
-            continue
-        actor = review["user"]["login"]
-        if actor.lower() == env["GITHUB_ACTOR"].lower():
-            continue
-        role = api(f"collaborators/{actor}/permission")["role_name"]
-        if role in ("maintain", "admin"):
-            return
-    raise RuntimeError("Independent ghcr environment approval by maintainer required")
+    approvals = [review for review in reviews
+                 if any(e["name"] == "ghcr" for e in review["environments"])]
+    require(len(approvals) == 1 and approvals[0]["state"] == "approved" and
+            approvals[0]["user"]["login"].lower() == owner and
+            str(approvals[0]["user"]["id"]) == env["GITHUB_ACTOR_ID"],
+            "Explicit ghcr environment approval by the dispatching owner required")
 
 
 def check_unused(actor, token):

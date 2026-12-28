@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       publish:
-        description: Request GHCR publication after independent approval
+        description: Request GHCR publication after owner approval
         required: true
         default: false
         type: boolean
@@ -55,7 +55,10 @@ jobs:
         run: python3 check_registry.py
       - name: Save tested image for approval
         id: save
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        if: >-
+          github.event_name == 'workflow_dispatch' && inputs.publish &&
+          github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+          github.actor == github.repository_owner
         env:
           REQUESTED: ${{ inputs.tag }}
         run: |
@@ -79,6 +82,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.publish &&
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
       github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches' &&
+      github.actor == github.repository_owner &&
       needs.verify.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -97,7 +101,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: verified-image
-      - name: Require independent approval and push only the verified image
+      - name: Require owner approval and push only the verified image
         env:
           DISTRIBUTION_SHA: ${{ vars.DISTRIBUTION_SHA }}
           RELEASE_TAG: ${{ inputs.tag }}

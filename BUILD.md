@@ -77,14 +77,21 @@ v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
    reviewed main commit after confirming the license grants and exclusive
    write access. Without the matching value the script stops before login.
    No deployment is involved.
-2. Protect main and the ghcr environment. Restrict deployments to main,
-   require independent maintainer approval, prevent self-review and disable
-   bypass. Restrict package write access to this workflow and protect workflow
-   edits. Keep package visibility consistent with source availability.
-3. For an approved release only, a maintainer dispatches Patched bridge on
-   main with the exact lock tag and publish enabled. Review the successful
-   verify run and approve the ghcr environment as a different admin or
-   maintainer. A rejected, stale, unapproved or retried run cannot publish.
+2. This personal repository uses single-owner approval. Protect main and
+   restrict the [ghcr environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+   to main. Set the repository owner as its only required reviewer, leave
+   **Prevent self-review** unchecked and disable administrator bypass. Keep
+   DISTRIBUTION_SHA scoped to ghcr. Restrict package write access to this
+   workflow and protect workflow edits. Keep package visibility consistent
+   with source availability. If required reviewers are unavailable, stop.
+3. The owner manually dispatches Patched bridge on main with the exact lock
+   tag and publish enabled. After verification, inspect the run, commit and
+   image ID, then separately approve the pending ghcr deployment. The same
+   owner's login and numeric account ID must match the dispatch and approval.
+   A collaborator cannot dispatch or approve, regardless of permission level.
+   A bypass without a recorded approval, rejection, ambiguous review history,
+   stale main or retry fails closed. For a new attempt review the exact SHA
+   again and start a fresh run. Clear DISTRIBUTION_SHA after the decision.
 4. Only the dependent publish job has package write permission. It downloads
    the same-run artifact, checks the tested image ID, repeats offline smoke
    and checks the authenticated registry. Only explicit missing-manifest or
