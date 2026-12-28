@@ -1,0 +1,92 @@
+# Building candidate 26.12-dev.a9431b77-p1
+
+Issue [#5](../../issues/5) prepares one linux/amd64 image. No tag or release
+is created on a PR, a merge, a Git tag or an ordinary workflow run.
+
+## Reproduce from a clean checkout
+
+Use Python 3.11+, recent Git and Docker with BuildKit on an amd64 Linux engine.
+Allow access to GitHub, the Go module proxy/checksum database, Docker Hub and
+the Alpine repositories. Start with an unused work/candidate directory name.
+
+```sh
+python3 check_checkout.py work/fresh
+python3 candidate.py build
+python3 candidate.py smoke
+```
+
+The supported build entry point is candidate.py. It runs the Python suite,
+uses prepare.py to verify refs, ordered patch checksums, exact index application
+and local module replacement, then creates a dedicated context. The Dockerfile
+expects that context. It has no branch that builds stock upstream.
+A failed attempt leaves the work directory for inspection. Use a fresh clone
+for another attempt. The local image name alone is never evidence of success.
+
+The Alpine stages follow the upstream package list and docker-run.sh with
+/data, UID and GID 1337. Bash, tar, sed and grep support verification. The
+existing goolm test recipe builds the actual runtime binary with Go 1.27.5.
+There is no second compilation after the tests. See [ARCHIVE.md](ARCHIVE.md)
+for test scope, the upstream vet exception and the retention/rollback gates.
+The script checks module metadata, embedded version, defaults, config upgrade
+and the expected refusal to start with an unconfigured homeserver. The
+entrypoint test uses an ephemeral data volume and no network.
+
+Base manifests are digest-pinned. Full installed package inventories must match
+builder.lock and runtime.lock. An Alpine repository update can therefore block
+rebuilding until the old packages are available or a reviewed lock update is
+made. Keep mirrors for long-term builds. Go dependencies use upstream sums.
+The source tar uses sorted names, fixed ownership, timestamps and gzip headers.
+The build sets SOURCE_DATE_EPOCH from Git and trims paths. These checks ensure
+repeatable inputs and behavior. Identical registry manifest bytes across
+different Docker/BuildKit versions have not been established.
+
+## Obtain the matching source
+
+Every candidate carries a self-contained source archive in the same image,
+including both patched trees, vendored Go dependencies for the executable,
+notices, lock files, patch series and build/test scripts. The recipe directory
+is the patch project snapshot for the build. OCI labels identify the Git
+revision, WhatsApp and framework commits, upstream versions and patch revision.
+The label revision is the patch repository commit, not the WhatsApp commit.
+Use a verified digest to retrieve a published candidate.
+
+```sh
+image=ghcr.io/timberlandre-de/mautrix-whatsapp-patches:26.12-dev.a9431b77-p1
+cid=$(docker create "$image")
+docker cp "$cid:/usr/share/mautrix-whatsapp/source.tar.gz" ./source.tar.gz
+docker rm -v "$cid"
+tar -tzf source.tar.gz
+```
+
+See [LICENSE.md](LICENSE.md) before distribution. The program version remains
+v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
+
+## Manual GHCR gate
+
+1. Review the licenses, source availability, release commit, change notices,
+   pinned dependencies and tests. Confirm the repository license choice and
+   the plan for giving participants access to the matching archive. Do not
+   authorize publication until these checks pass. No deployment is involved.
+2. Protect main and the ghcr environment. Restrict deployments to main,
+   require independent maintainer approval, prevent self-review and disable
+   bypass. Restrict package write access to this workflow and protect workflow
+   edits. Keep package visibility consistent with source availability.
+3. For an approved release only, a maintainer dispatches Patched bridge on
+   main with the exact lock tag and publish enabled. Review the successful
+   verify run and approve the ghcr environment as a different admin or
+   maintainer. A rejected, stale, unapproved or retried run cannot publish.
+4. Only the dependent publish job has package write permission. It downloads
+   the same-run artifact, checks the tested image ID, repeats offline smoke
+   and checks the authenticated registry. Only explicit missing-manifest or
+   missing-repository responses allow the single versioned push. The job
+   pulls that tag back, compares IDs and repeats smoke. Record the digest.
+   No latest tag, automatic GitHub Release, merge or deployment is implemented.
+
+The workflow serializes publishers. A registry lookup followed by a push is
+not an atomic create-only operation. Require exclusive package writers or an
+enforced registry immutability rule before approval. An external writer could
+otherwise race the lookup. If the post-push check fails, stop distribution,
+investigate the digest and use a new reviewed patch revision. Never replace
+an existing tag. Earlier build, source, permission or smoke failures stop
+before the push. A rollback must use a previously verified digest and pass
+the offline gate in ARCHIVE.md.

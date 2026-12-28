@@ -1,4 +1,5 @@
 """Fetch clean sources into a new disposable directory and check both patches."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +12,13 @@ dest.mkdir(parents=True)
 patches = ROOT / "patches"
 if sorted(p.name for p in patches.iterdir()) != ["mx.patch", "wa.patch"]:
     sys.exit("Unexpected or missing patch")
+
+
+if [p["file"] for p in lock["patches"]] != ["patches/mx.patch", "patches/wa.patch"]:
+    sys.exit("Unexpected patch order")
+for patch in lock["patches"]:
+    if hashlib.sha256((ROOT / patch["file"]).read_bytes()).hexdigest() != patch["sha256"]:
+        sys.exit("Patch checksum mismatch")
 
 
 def prepare(name, source):

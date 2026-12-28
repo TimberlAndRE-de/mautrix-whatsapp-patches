@@ -15,5 +15,15 @@
   "proposed_image_tag": "26.12-dev.a9431b77-p1",
   "platforms": [
     "linux/amd64"
+  ],
+  "patches": [
+    {
+      "file": "patches/mx.patch",
+      "sha256": "a909d65f70c7449bacdafa41e20433b38209c052172a6876bf0f52aea1f8aa35"
+    },
+    {
+      "file": "patches/wa.patch",
+      "sha256": "614758b6925ae78107ea572980f7426d38df1ad9c1259c1be4e5eca730f33fc9"
+    }
   ]
 }
