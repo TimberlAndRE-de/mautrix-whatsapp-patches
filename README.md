@@ -2,7 +2,7 @@
 
 A small, independent patch set for [mautrix-whatsapp](https://github.com/mautrix/whatsapp), designed to retain bridged messages and media in Matrix when deletions or expiry originate on WhatsApp.
 
-**Status: development and synthetic verification.** No patched image is available yet. Do not deploy this repository to production.
+**Status: local candidate and synthetic verification.** No image has been published. Do not deploy this repository to production.
 
 See the [build, test and offline migration guide](ARCHIVE.md) before enabling or disabling retention. Inform all users before enabling it. The patched bridge refuses to disable archive mode while protected jobs remain. An older binary can immediately redact overdue messages. Require the offline preflight before rollback.
 

@@ -44,13 +44,15 @@ jobs:
           trap 'docker stop "$cid"' EXIT
           PGPORT=$(docker port "$cid" 5432/tcp | cut -d: -f2)
           export PGPORT
-          for i in {1..30}; do
+          for _ in {1..30}; do
             docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres && break
             sleep 1
           done
           work/venv/bin/python check_postgres.py
       - name: Verify patches, test, build and smoke
         run: python3 candidate.py build
+      - name: Verify pull from isolated local registry
+        run: python3 check_registry.py
       - name: Save tested image for approval
         id: save
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
@@ -97,6 +99,7 @@ jobs:
           name: verified-image
       - name: Require independent approval and push only the verified image
         env:
+          DISTRIBUTION_SHA: ${{ vars.DISTRIBUTION_SHA }}
           RELEASE_TAG: ${{ inputs.tag }}
           TESTED_ID: ${{ needs.verify.outputs.image_id }}
           GH_TOKEN: ${{ github.token }}

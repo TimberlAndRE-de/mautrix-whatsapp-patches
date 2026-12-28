@@ -17,6 +17,7 @@ def authorize(env):
     require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
             env["GITHUB_REF"] == "refs/heads/main" and
             env["GITHUB_REPOSITORY"].lower() == REPO.lower() and
+            env["DISTRIBUTION_SHA"] == env["GITHUB_SHA"] and
             env["GITHUB_RUN_ATTEMPT"] == "1" and env["RELEASE_TAG"] == TAG,
             "Manual first attempt on main with the locked tag required")
     require(output("git", "rev-parse", "HEAD") == env["GITHUB_SHA"] ==

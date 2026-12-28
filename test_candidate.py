@@ -56,12 +56,12 @@ class PublicationTests(unittest.TestCase):
     env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                GITHUB_REPOSITORY=candidate.REPO, GITHUB_RUN_ATTEMPT="1",
                GITHUB_RUN_ID="1", GITHUB_ACTOR="requester", RELEASE_TAG=candidate.TAG,
-               GITHUB_SHA="commit", TESTED_ID="tested")
+               DISTRIBUTION_SHA="commit", GITHUB_SHA="commit", TESTED_ID="tested")
 
     def test_manual_gate(self):
         for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_RUN_ATTEMPT", "2"),
                            ("GITHUB_REF", "refs/heads/topic"), ("GITHUB_REPOSITORY", "fork"),
-                           ("RELEASE_TAG", "latest")):
+                           ("DISTRIBUTION_SHA", ""), ("RELEASE_TAG", "latest")):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 publish.authorize(dict(self.env, **{key: value}))
 

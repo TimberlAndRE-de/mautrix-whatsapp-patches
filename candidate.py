@@ -19,7 +19,7 @@ RECIPE = ("Dockerfile", "builder.lock", "runtime.lock", "notices.sha256", "NOTIC
           "LICENSE.md", "prepare.py", "verify.sh", "upstream.lock.json", "candidate.py",
           "patches/mx.patch", "patches/wa.patch", "ARCHIVE.md", "BUILD.md",
           "pending.py", "test_pending.py", "check_postgres.py", "check_checkout.py",
-          "publish.py", "test_candidate.py", ".github/workflows/image.yml", ".gitattributes")
+          "publish.py", "check_registry.py", "test_candidate.py", ".github/workflows/image.yml", ".gitattributes")
 
 
 def require(ok, message):
@@ -86,7 +86,10 @@ def check_source(path):
         for name in RECIPE:
             require(read("recipe/" + name) == (ROOT / name).read_bytes().replace(b"\r\n", b"\n"),
                     f"Recipe mismatch: {name}")
-        for line in (ROOT / "notices.sha256").read_text().splitlines():
+        notices = (ROOT / "notices.sha256").read_text().splitlines()
+        require({line.split()[1] for line in notices} ==
+                {"wa/LICENSE", "wa/LICENSE.exceptions", "mx/LICENSE"}, "Incomplete notice inventory")
+        for line in notices:
             digest, name = line.split()
             require(hashlib.sha256(read(name)).hexdigest() == digest, "License mismatch")
         require(b"replace maunium.net/go/mautrix => ../mx" in read("wa/go.mod"), "Wrong dependency")

@@ -13,7 +13,13 @@ the Alpine repositories. Start with an unused work/candidate directory name.
 python3 check_checkout.py work/fresh
 python3 candidate.py build
 python3 candidate.py smoke
+python3 check_registry.py
 ```
+
+The registry test runs a pinned, disposable Distribution container with the
+registry and debug endpoints bound to daemon loopback only. It pushes to
+that private instance, removes the temporary tag, pulls again and checks
+the image ID and all runtime smoke assertions. No GHCR login is needed.
 
 The supported build entry point is candidate.py. It runs the Python suite,
 uses prepare.py to verify refs, ordered patch checksums, exact index application
@@ -47,7 +53,7 @@ including both patched trees, vendored Go dependencies for the executable,
 notices, lock files, patch series and build/test scripts. The recipe directory
 is the patch project snapshot for the build. OCI labels identify the Git
 revision, WhatsApp and framework commits, upstream versions and patch revision.
-The label revision is the patch repository commit, not the WhatsApp commit.
+The label revision is the patch repository commit.
 Use a verified digest to retrieve a published candidate.
 
 ```sh
@@ -66,7 +72,11 @@ v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
 1. Review the licenses, source availability, release commit, change notices,
    pinned dependencies and tests. Confirm the repository license choice and
    the plan for giving participants access to the matching archive. Do not
-   authorize publication until these checks pass. No deployment is involved.
+   authorize publication until these checks pass. Record approval by setting
+   the protected ghcr environment variable DISTRIBUTION_SHA to the full
+   reviewed main commit after confirming the license grants and exclusive
+   write access. Without the matching value the script stops before login.
+   No deployment is involved.
 2. Protect main and the ghcr environment. Restrict deployments to main,
    require independent maintainer approval, prevent self-review and disable
    bypass. Restrict package write access to this workflow and protect workflow
