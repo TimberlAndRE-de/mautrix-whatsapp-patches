@@ -1,0 +1,334 @@
+diff --git a/pkg/connector/archive_test.go b/pkg/connector/archive_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f40918542b9adceb280b65d624540726d54e2f28
+--- /dev/null
++++ b/pkg/connector/archive_test.go
+@@ -0,0 +1,200 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//go:build archive_test
++
++package connector
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	_ "github.com/mattn/go-sqlite3"
++	"github.com/rs/zerolog"
++	"go.mau.fi/util/dbutil"
++	"maunium.net/go/mautrix"
++	"maunium.net/go/mautrix/bridgev2/commands"
++	"maunium.net/go/mautrix/event"
++	"maunium.net/go/mautrix/id"
++	"strings"
++	"testing"
++	"time"
++
++	up "go.mau.fi/util/configupgrade"
++	"go.mau.fi/whatsmeow/proto/waCommon"
++	"go.mau.fi/whatsmeow/proto/waE2E"
++	"go.mau.fi/whatsmeow/types"
++	"go.mau.fi/whatsmeow/types/events"
++	"gopkg.in/yaml.v3"
++
++	b "maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
++	"maunium.net/go/mautrix/bridgev2/database"
++)
++
++func TestArchiveUpgrade(t *testing.T) {
++	example, _, upgrade := new(WhatsAppConnector).GetConfig()
++	for _, line := range []string{"", "preserve_messages: false", "preserve_messages: true"} {
++		src := strings.Replace(example, "preserve_messages: false", line, 1)
++		out, err := up.DoBytes([]byte(src), upgrade.(up.BaseUpgrader))
++		if err != nil {
++			t.Fatal(err)
++		}
++		var cfg Config
++		if err = yaml.Unmarshal(out, &cfg); err != nil || cfg.PreserveMessages != strings.HasSuffix(line, "true") || !strings.Contains(string(out), "preserve_messages:") {
++			t.Fatal(line, err)
++		}
++	}
++}
++
++func TestArchiveDispatch(t *testing.T) {
++	ctx := t.Context()
++	defer func() { b.ArchiveTestQueue = nil }()
++	for _, enabled := range []bool{false, true} {
++		for _, server := range []string{types.HiddenUserServer, types.GroupServer} {
++			for _, own := range []bool{false, true} {
++				br := &b.Bridge{Config: &bridgeconfig.BridgeConfig{SplitPortals: true}, BackgroundCtx: ctx}
++				wa := &WhatsAppClient{Main: &WhatsAppConnector{Bridge: br, Config: Config{PreserveMessages: enabled}}, UserLogin: &b.UserLogin{UserLogin: &database.UserLogin{ID: "test"}, Bridge: br}}
++				var got []b.RemoteEventType
++				b.ArchiveTestQueue = func(e b.RemoteEvent) { got = append(got, e.GetType()) }
++				chat := types.NewJID("fixture", server)
++				src := types.MessageSource{Chat: chat, Sender: types.NewJID("actor", types.HiddenUserServer), IsFromMe: own, IsGroup: server == types.GroupServer}
++				send := func(msg *waE2E.Message) {
++					if !wa.handleWAMessage(ctx, &events.Message{Info: types.MessageInfo{MessageSource: src, ID: "fixture"}, Message: msg}) {
++						t.Fatal("not acknowledged")
++					}
++				}
++				text := "synthetic"
++				for _, msg := range []*waE2E.Message{{Conversation: &text}, {ImageMessage: &waE2E.ImageMessage{}}, {VideoMessage: &waE2E.VideoMessage{}}, {AudioMessage: &waE2E.AudioMessage{}}, {DocumentMessage: &waE2E.DocumentMessage{}}} {
++					send(msg)
++					if len(got) != 1 || got[0] != b.RemoteEventMessageUpsert {
++						t.Fatal(got)
++					}
++					got = nil
++					for range 2 {
++						send(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: &text}}})
++					}
++					if !wa.handleWADeleteForMe(ctx, &events.DeleteForMe{ChatJID: chat, SenderJID: src.Sender, MessageID: text}) || !wa.handleWADeleteChat(ctx, &events.DeleteChat{JID: chat}) {
++						t.Fatal("delete ack")
++					}
++					want := []b.RemoteEventType{b.RemoteEventMessageRemove, b.RemoteEventMessageRemove, b.RemoteEventMessageRemove, b.RemoteEventChatDelete}
++					if server == types.GroupServer {
++						if !wa.handleWAGroupInfoChange(ctx, &events.GroupInfo{JID: chat, Delete: &types.GroupDelete{Deleted: true}}) {
++							t.Fatal("group ack")
++						}
++						want = append(want, b.RemoteEventChatDelete)
++					}
++					if enabled {
++						want = nil
++					}
++					if fmt.Sprint(got) != fmt.Sprint(want) {
++						t.Fatalf("enabled %v got %v want %v", enabled, got, want)
++					}
++					got = nil
++				}
++				if server == types.GroupServer {
++					wa.handleWAGroupInfoChange(ctx, &events.GroupInfo{JID: chat, Delete: &types.GroupDelete{Deleted: true}, Leave: []types.JID{src.Sender}})
++					wa.handleWAGroupInfoChange(ctx, &events.GroupInfo{JID: chat, Leave: []types.JID{src.Sender}})
++					if fmt.Sprint(got) != fmt.Sprint([]b.RemoteEventType{b.RemoteEventChatDelete, b.RemoteEventChatInfoChange}) {
++						t.Fatal(got)
++					}
++					got = nil
++				}
++				send(&waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: &text}})
++				send(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum()}})
++				wa.handleWAReceipt(ctx, &events.Receipt{MessageSource: types.MessageSource{Chat: chat, Sender: src.Sender}, Type: types.ReceiptTypeRead, MessageIDs: []types.MessageID{text}})
++				if fmt.Sprint(got) != fmt.Sprint([]b.RemoteEventType{b.RemoteEventReaction, b.RemoteEventEdit, b.RemoteEventReadReceipt}) {
++					t.Fatal(got)
++				}
++			}
++		}
++	}
++}
++
++type testMatrix struct {
++	b.MatrixConnector
++	bot *testBot
++}
++
++func (testMatrix) Init(*b.Bridge)           {}
++func (m testMatrix) BotIntent() b.MatrixAPI { return m.bot }
++
++type testBot struct {
++	b.MatrixAPI
++	targets chan id.EventID
++}
++
++func (bot *testBot) SendMessage(_ context.Context, _ id.RoomID, typ event.Type, c *event.Content, _ *b.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
++	if typ != event.EventRedaction {
++		panic(typ)
++	}
++	bot.targets <- c.Parsed.(*event.RedactionEventContent).Redacts
++	return &mautrix.RespSendEvent{}, nil
++}
++
++func TestArchiveStartup(t *testing.T) {
++	ctx := t.Context()
++	check := func(err error) {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	raw, err := sql.Open("sqlite3", ":memory:")
++	check(err)
++	defer raw.Close()
++	raw.SetMaxOpenConns(1)
++	for _, enabled := range []bool{true, false} {
++		db, err := dbutil.NewWithDB(raw, "sqlite3")
++		check(err)
++		bot := &testBot{targets: make(chan id.EventID, 2)}
++		network := &WhatsAppConnector{Config: Config{PreserveMessages: enabled, DisableViewOnce: true}}
++		br := b.NewBridge("", db, zerolog.Nop(), nil, testMatrix{bot: bot}, network, commands.NewProcessor)
++		if br.PreserveMessages != enabled || !network.MsgConv.DisableViewOnce {
++			t.Fatal("connector initialization")
++		}
++		br.BackgroundCtx = ctx
++		if enabled {
++			check(br.DB.Upgrade(ctx))
++			portal := &database.Portal{MXID: "!room:example.invalid"}
++			portal.ID = "fixture"
++			check(br.DB.Portal.Insert(ctx, portal))
++			for i, typ := range []event.DisappearingType{event.DisappearingTypeAfterSend, "view_limited", event.DisappearingTypeAfterRead} {
++				ds := database.DisappearingSetting{Type: typ, Timer: time.Hour}
++				if i < 2 {
++					ds = ds.StartingAt(time.Unix(int64(i+1), 0))
++				}
++				check(br.DB.DisappearingMessage.Put(ctx, &database.DisappearingMessage{RoomID: portal.MXID, EventID: id.EventID(fmt.Sprintf("$%d", i)), Timestamp: time.Unix(1, 0), DisappearingSetting: ds}))
++			}
++			br.DisappearLoop.StartAllBefore(ctx, portal.MXID, time.Now())
++			var n int
++			check(raw.QueryRow("SELECT count(*) FROM disappearing_message WHERE disappear_at IS NULL").Scan(&n))
++			if n != 1 {
++				t.Fatal("read receipt started protected job")
++			}
++		}
++		done := make(chan struct{})
++		go func() { br.DisappearLoop.Start(); close(done) }()
++		select {
++		case target := <-bot.targets:
++			if enabled != (target == "$1") {
++				t.Fatal(target)
++			}
++		case <-time.After(5 * time.Second):
++			t.Fatal("startup expiry timeout")
++		}
++		br.DisappearLoop.Stop()
++		<-done
++		// Wait for the worker to commit its queue deletion before simulating restart.
++		deadline := time.Now().Add(5 * time.Second)
++		for {
++			var n int
++			check(raw.QueryRow("SELECT count(*) FROM disappearing_message WHERE disappear_at IS NOT NULL").Scan(&n))
++			if (enabled && n == 1) || (!enabled && n == 0) {
++				break
++			}
++			if time.Now().After(deadline) {
++				t.Fatal(n)
++			}
++			time.Sleep(time.Millisecond)
++		}
++	}
++}
+diff --git a/pkg/connector/config.go b/pkg/connector/config.go
+index b6ba4459e9adf93147f9312893ac1e864e55cd3c..ff1aeb59874fb5a55f5253832dadca4f8830663d 100644
+--- a/pkg/connector/config.go
++++ b/pkg/connector/config.go
+@@ -45,6 +45,7 @@ type Config struct {
+ 	WhatsappThumbnail           bool          `yaml:"whatsapp_thumbnail"`
+ 	URLPreviews                 bool          `yaml:"url_previews"`
+ 	ExtEvPolls                  bool          `yaml:"extev_polls"`
++	PreserveMessages            bool          `yaml:"preserve_messages"`
+ 	DisableViewOnce             bool          `yaml:"disable_view_once"`
+ 	ForceActiveDeliveryReceipts bool          `yaml:"force_active_delivery_receipts"`
+ 	DirectMediaAutoRequest      bool          `yaml:"direct_media_auto_request"`
+@@ -123,6 +124,7 @@ func upgradeConfig(helper up.Helper) {
+ 	helper.Copy(up.Bool, "whatsapp_thumbnail")
+ 	helper.Copy(up.Bool, "url_previews")
+ 	helper.Copy(up.Bool, "extev_polls")
++	helper.Copy(up.Bool, "preserve_messages")
+ 	helper.Copy(up.Bool, "disable_view_once")
+ 	helper.Copy(up.Bool, "force_active_delivery_receipts")
+ 	helper.Copy(up.Bool, "direct_media_auto_request")
+diff --git a/pkg/connector/connector.go b/pkg/connector/connector.go
+index 28c4a295769727c86506c2bcc9d878c191acc26d..94256514a709e264134592aec99894a080b2cd1c 100644
+--- a/pkg/connector/connector.go
++++ b/pkg/connector/connector.go
+@@ -96,6 +96,10 @@ func (wa *WhatsAppConnector) GetName() bridgev2.BridgeName {
+ func (wa *WhatsAppConnector) Init(bridge *bridgev2.Bridge) {
+ 	initCapsOnce.Do(initCaps)
+ 	wa.Bridge = bridge
++	bridge.PreserveMessages = wa.Config.PreserveMessages
++	if bridge.PreserveMessages {
++		bridge.Log.Warn().Msg("Archive mode enabled: Matrix retains ordinary messages after WhatsApp deletion and expiry")
++	}
+ 	wa.MsgConv = msgconv.New(bridge)
+ 	wa.MsgConv.AnimatedStickerConfig = wa.Config.AnimatedSticker
+ 	wa.MsgConv.ExtEvPolls = wa.Config.ExtEvPolls
+diff --git a/pkg/connector/example-config.yaml b/pkg/connector/example-config.yaml
+index 3d92318b269d049add48c2a2c8df032615d5c011..3e5c1ddee8faae5590173c97ceebd9394290ca55 100644
+--- a/pkg/connector/example-config.yaml
++++ b/pkg/connector/example-config.yaml
+@@ -49,6 +49,9 @@ url_previews: false
+ extev_polls: false
+ # Should view-once messages be disabled entirely?
+ disable_view_once: false
++# Inform all users before enabling. Matrix keeps ordinary messages even
++# after WhatsApp deletes or expires them. Review pending jobs before disabling.
++preserve_messages: false
+ # Should the bridge always send "active" delivery receipts (two gray ticks on WhatsApp)
+ # even if the user isn't marked as online (e.g. when presence bridging isn't enabled)?
+ #
+diff --git a/pkg/connector/handlewhatsapp.go b/pkg/connector/handlewhatsapp.go
+index 601fbd1bf83e80d01e88ec6b919e3ef485b20bc7..9dc4897942f48bb70e1cde8a8363937026158520 100644
+--- a/pkg/connector/handlewhatsapp.go
++++ b/pkg/connector/handlewhatsapp.go
+@@ -360,6 +360,10 @@ func (wa *WhatsAppClient) handleWAMessage(ctx context.Context, evt *events.Messa
+ 		evt.UnwrapRaw()
+ 		parsedMessageType = getMessageType(evt.Message)
+ 	}
++	if parsedMessageType == "revoke" && wa.Main.Config.PreserveMessages {
++		zerolog.Ctx(ctx).Debug().Msg("Archive mode: ignoring remote deletion")
++		return true
++	}
+ 	wa.UserLogin.Log.Trace().
+ 		Any("info", evt.Info).
+ 		Any("payload", evt.Message).
+@@ -761,6 +765,10 @@ func convertIdentityChange(ctx context.Context, portal *bridgev2.Portal, intent
+ }
+ 
+ func (wa *WhatsAppClient) handleWADeleteChat(ctx context.Context, evt *events.DeleteChat) bool {
++	if wa.Main.Config.PreserveMessages {
++		zerolog.Ctx(ctx).Debug().Msg("Archive mode: ignoring remote deletion")
++		return true
++	}
+ 	chatJID := wa.maybeConvertJIDToLID(ctx, evt.JID)
+ 	return wa.UserLogin.QueueRemoteEvent(&simplevent.ChatDelete{
+ 		EventMeta: simplevent.EventMeta{
+@@ -795,6 +803,10 @@ func (wa *WhatsAppClient) handleWADeleteChat(ctx context.Context, evt *events.De
+ }
+ 
+ func (wa *WhatsAppClient) handleWADeleteForMe(ctx context.Context, evt *events.DeleteForMe) bool {
++	if wa.Main.Config.PreserveMessages {
++		zerolog.Ctx(ctx).Debug().Msg("Archive mode: ignoring remote deletion")
++		return true
++	}
+ 	chatJID := wa.maybeConvertJIDToLID(ctx, evt.ChatJID)
+ 	senderJID := wa.getRealSender(chatJID, wa.maybeConvertJIDToLID(ctx, evt.SenderJID), evt.IsFromMe)
+ 	return wa.UserLogin.QueueRemoteEvent(&simplevent.MessageRemove{
+@@ -892,6 +904,11 @@ func (wa *WhatsAppClient) handleWAPictureUpdate(ctx context.Context, evt *events
+ }
+ 
+ func (wa *WhatsAppClient) handleWAGroupInfoChange(ctx context.Context, evt *events.GroupInfo) bool {
++	if wa.Main.Config.PreserveMessages && evt.Delete != nil && evt.Delete.Deleted &&
++		evt.Delete.DeleteReason == "" && len(evt.Leave) == 0 && len(evt.Demote) == 0 {
++		zerolog.Ctx(ctx).Debug().Msg("Archive mode: ignoring remote deletion")
++		return true
++	}
+ 	eventMeta := simplevent.EventMeta{
+ 		Type:         bridgev2.RemoteEventChatInfoChange,
+ 		LogContext:   nil,
+diff --git a/pkg/msgconv/archive_test.go b/pkg/msgconv/archive_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a3b12e164da704d42e987a4da80f306f0cc96ae
+--- /dev/null
++++ b/pkg/msgconv/archive_test.go
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++package msgconv
++
++import (
++	"go.mau.fi/whatsmeow/proto/waE2E"
++	"go.mau.fi/whatsmeow/types"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/event"
++	"testing"
++)
++
++func TestArchiveViewOnce(t *testing.T) {
++	for _, archive := range []bool{true, false} {
++		mc := New(&bridgev2.Bridge{PreserveMessages: archive})
++		mc.DisableViewOnce = true
++		for _, wrapped := range []bool{true, false} {
++			flag := !wrapped
++			part, info := mc.convertMediaMessage(t.Context(), &waE2E.ImageMessage{ViewOnce: &flag}, "photo", &types.MessageInfo{}, wrapped, nil)
++			if info != nil || part.Content.MsgType != event.MsgNotice || part.Content.URL != "" {
++				t.Fatal("unexpected media")
++			}
++		}
++	}
++}

@@ -7,6 +7,7 @@
   },
   "mautrix_go": {
     "repository": "https://github.com/mautrix/go",
+    "commit": "20ca3e3364a18c58b6d333e7f19c024f856c6641",
     "module": "maunium.net/go/mautrix",
     "version": "v0.34.0"
   },

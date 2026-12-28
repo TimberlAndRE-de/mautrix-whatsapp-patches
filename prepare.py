@@ -1,0 +1,51 @@
+"""Fetch clean sources into a new disposable directory and check both patches."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+lock = json.loads((ROOT / "upstream.lock.json").read_text())
+dest = Path(sys.argv[1]).resolve()
+dest.mkdir()
+patches = ROOT / "patches"
+if sorted(p.name for p in patches.iterdir()) != ["mx.patch", "wa.patch"]:
+    sys.exit("Unexpected or missing patch")
+
+
+def prepare(name, source):
+    tree = dest / name
+    tree.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "core.autocrlf=false", *args], cwd=tree
+        )
+
+    sha = source["commit"]
+    git("init", "-q", "--object-format=sha1")
+    git("fetch", "--depth=1", "--no-tags", source["repository"],
+        "refs/tags/" + source["version"] if name == "mx" else sha)
+    git("checkout", "-q", "--detach", "FETCH_HEAD")
+    if git("rev-parse", "HEAD").decode().strip() != sha:
+        sys.exit("Unexpected commit")
+    if not (tree / "LICENSE").stat().st_size:
+        sys.exit("Missing license")
+    patch = patches / (name + ".patch")
+    git("apply", "--check", "--index", "--whitespace=error-all", str(patch))
+    git("apply", "--index", "--whitespace=error-all", str(patch))
+    if git("diff", "--cached", "--full-index", "--no-ext-diff", "--no-color", "--default-prefix") != patch.read_bytes():
+        sys.exit("Noncanonical or shifted patch")
+    print(name, sha)
+
+
+mx = lock["mautrix_go"]
+prepare("mx", mx)
+prepare("wa", lock["whatsapp"])
+mod = dest / "wa/go.mod"
+data = mod.read_text()
+if "\t" + mx["module"] + " " + mx["version"] + "\n" not in data or "replace " in data:
+    sys.exit("Unexpected module selection")
+mod.write_bytes((data + "\nreplace " + mx["module"] + " => ../mx\n").encode())
+for name in ["verify.sh", "upstream.lock.json"]:
+    (dest / name).write_bytes((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))

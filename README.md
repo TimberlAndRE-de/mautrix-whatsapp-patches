@@ -2,16 +2,19 @@
 
 A small, independent patch set for [mautrix-whatsapp](https://github.com/mautrix/whatsapp), designed to retain ordinary bridged messages and media in Matrix when deletions or expiry originate on WhatsApp.
 
-**Status: planning.** No patched image is available yet. Do not deploy this repository to production.
+**Status: development and synthetic verification.** No patched image is available yet. Do not deploy this repository to production.
 
-## Planned features
+See the [build, test and offline migration guide](ARCHIVE.md) before enabling or disabling retention. Inform all users before enabling it. An old binary or disabled mode can immediately redact overdue messages.
 
-- Opt-in archive mode (`network.preserve_messages: true`, proposed; off by default).
+## Scope
+
+- Opt-in archive mode (`network.preserve_messages: true`; off by default).
 - Preserve ordinary messages when WhatsApp removes them for everyone or for the linked user.
 - Preserve permitted local history when WhatsApp deletes a chat, without bypassing membership/access controls.
 - Preserve ordinary messages with 24-hour, 7-day or 90-day expiry, including pending expiry jobs after a safe migration.
 - Keep normal messaging, edits, reactions, receipts and deliberate Matrix-side removal unchanged.
-- Track upstream revisions and build tested, versioned Docker images for linux/amd64 with GitHub Actions/GHCR.
+
+Image automation, releases and upstream tracking are deferred.
 
 Messages must already have reached Matrix; unavailable media and previously redacted events cannot be restored by this feature. View-once and limited-view media are not part of the initial scope. Local homeserver retention, storage and manual administrative actions are separate. Users of the bridge should understand its different retention behavior.
 
