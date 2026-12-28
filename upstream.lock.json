@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "whatsapp": {
+    "repository": "https://github.com/mautrix/whatsapp",
+    "commit": "a9431b77bcd0c920e078443065581a9c0191d645",
+    "version": "v26.12+dev.a9431b77"
+  },
+  "mautrix_go": {
+    "repository": "https://github.com/mautrix/go",
+    "module": "maunium.net/go/mautrix",
+    "version": "v0.34.0"
+  },
+  "patch_revision": 1,
+  "proposed_image_tag": "26.12-dev.a9431b77-p1",
+  "platforms": [
+    "linux/amd64"
+  ]
+}
