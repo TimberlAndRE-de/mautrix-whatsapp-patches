@@ -8,7 +8,7 @@ import sqlite3
 ORDINARY = ("after_send", "after_read", "after_read_by_recipient")
 
 
-def retire(db, bridge, approval=None, postgres=False):
+def retire(db, bridge, approval=None, postgres=False, *, require_clear=False):
     marker = "%s" if postgres else "?"
     try:
         if postgres:
@@ -31,6 +31,10 @@ def retire(db, bridge, approval=None, postgres=False):
         digest = hashlib.sha256(json.dumps([bridge, portals, jobs]).encode()).hexdigest()
         print(f"Portals {portals}, ordinary {len(jobs)}, unstarted "
               f"{sum(r[5] is None for r in jobs)}, limited {len(rows)-len(jobs)}")
+        if require_clear:
+            if jobs:
+                raise ValueError("Rollback refused: protected jobs remain")
+            return
         if approval is None:
             print("Dry run. Approval digest", digest)
             return digest
@@ -54,7 +58,10 @@ if __name__ == "__main__":
     source.add_argument("--sqlite", type=Path)
     source.add_argument("--postgres", action="store_true", help="Use libpq environment")
     parser.add_argument("--bridge", required=True, help="Explicit bridge_id, usually empty")
-    parser.add_argument("--approve")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--approve")
+    action.add_argument("--require-clear", action="store_true",
+                        help="Return failure if any protected job remains")
     parser.add_argument("--verified-backup", type=Path)
     args = parser.parse_args()
     if args.approve is not None:
@@ -69,6 +76,6 @@ if __name__ == "__main__":
     else:
         conn = sqlite3.connect(args.sqlite.resolve(strict=True).as_uri() + "?mode=rw", uri=True)
     try:
-        retire(conn, args.bridge, args.approve, args.postgres)
+        retire(conn, args.bridge, args.approve, args.postgres, require_clear=args.require_clear)
     finally:
         conn.close()

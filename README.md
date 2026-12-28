@@ -1,10 +1,10 @@
 # mautrix-whatsapp-patches
 
-A small, independent patch set for [mautrix-whatsapp](https://github.com/mautrix/whatsapp), designed to retain ordinary bridged messages and media in Matrix when deletions or expiry originate on WhatsApp.
+A small, independent patch set for [mautrix-whatsapp](https://github.com/mautrix/whatsapp), designed to retain bridged messages and media in Matrix when deletions or expiry originate on WhatsApp.
 
 **Status: development and synthetic verification.** No patched image is available yet. Do not deploy this repository to production.
 
-See the [build, test and offline migration guide](ARCHIVE.md) before enabling or disabling retention. Inform all users before enabling it. An old binary or disabled mode can immediately redact overdue messages.
+See the [build, test and offline migration guide](ARCHIVE.md) before enabling or disabling retention. Inform all users before enabling it. The patched bridge refuses to disable archive mode while protected jobs remain. An older binary can immediately redact overdue messages. Require the offline preflight before rollback.
 
 ## Scope
 
@@ -16,7 +16,7 @@ See the [build, test and offline migration guide](ARCHIVE.md) before enabling or
 
 Image automation, releases and upstream tracking are deferred.
 
-Messages must already have reached Matrix; unavailable media and previously redacted events cannot be restored by this feature. View-once and limited-view media are not part of the initial scope. Local homeserver retention, storage and manual administrative actions are separate. Users of the bridge should understand its different retention behavior.
+Messages must already have reached Matrix; unavailable media and previously redacted events cannot be restored by this feature. With `network.disable_view_once: false` (upstream default), **uploaded WhatsApp view-once media remain accessible in the Matrix archive after viewing, WhatsApp deletion or expiration**. Tell all affected participants before enabling this. Set `network.disable_view_once: true` to keep the upstream notice instead of bridging these uploads. Matrix-native limited views keep their normal restrictions. Direct-media references depend on external availability. Local homeserver retention, storage and manual administrative actions are separate. Users of the bridge should understand its different retention behavior.
 
 ## Baseline
 

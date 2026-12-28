@@ -8,6 +8,8 @@ export GOFLAGS=-mod=readonly
 test "$(go env GOVERSION)" = go1.27.5
 test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
 test -s wa/LICENSE.exceptions
+grep -q 'func TestArchiveTransition' wa/pkg/connector/archive_test.go
+grep -q 'func TestArchiveViewOnceUpload' wa/pkg/connector/archive_test.go
 grep -q 'func TestArchiveStartup' wa/pkg/connector/archive_test.go
 grep -q 'func TestArchiveExpiry' mx/bridgev2/archive_test.go
 grep -q 'func TestArchiveViewOnce' wa/pkg/msgconv/archive_test.go
@@ -27,11 +29,14 @@ cd ../wa
 test "$(go list -m -f '{{.Dir}}' maunium.net/go/mautrix)" = "$root/mx"
 go test -count=1 -vet=off -tags goolm ./...
 go vet -stdversion=false -tags goolm ./...
-# Observe only the connector/framework handoff in this test build.
+# Observe dispatch and substitute synthetic WhatsApp bytes only in this test build.
 q="$root/mx/bridgev2/queue.go"
 sed '/^func (ul \*UserLogin) QueueRemoteEvent(evt RemoteEvent) EventHandlingResult {/a\ if ArchiveTestQueue != nil { ArchiveTestQueue(evt); return EventHandlingResultSuccess }' "$q" >"$tmp/queue.go"
 echo 'var ArchiveTestQueue func(RemoteEvent)' >>"$tmp/queue.go"
-printf '{"Replace":{"%s":"%s/queue.go"}}' "$q" "$tmp" >"$tmp/overlay.json"
+media="$root/wa/pkg/msgconv/wa-media.go"
+sed 's/data, err := client.Download(ctx, message)/data, err := []byte("synthetic image"), error(nil)/' "$media" >"$tmp/media.go"
+grep -q 'synthetic image' "$tmp/media.go"
+printf '{"Replace":{"%s":"%s/queue.go","%s":"%s/media.go"}}' "$q" "$tmp" "$media" "$tmp" >"$tmp/overlay.json"
 go test -count=1 -v -vet=off -overlay "$tmp/overlay.json" -tags goolm,archive_test ./pkg/connector
 sha=$(awk -F'"' '/"commit"/ {print $4; exit}' ../upstream.lock.json)
 go build -trimpath -buildvcs=false -tags goolm -ldflags="-X main.Commit=$sha" -o "$tmp/bridge" ./cmd/mautrix-whatsapp
@@ -40,6 +45,7 @@ cd "$tmp"
 cat version
 grep -Fq 'v26.12+dev.a9431b77' version
 ./bridge -e -c sample.yaml
+grep -qx '    disable_view_once: false' sample.yaml
 grep -qx '    preserve_messages: false' sample.yaml
 sed -i 's/preserve_messages: false/preserve_messages: true/' sample.yaml
 if ./bridge -c sample.yaml >startup 2>&1; then exit 1; fi

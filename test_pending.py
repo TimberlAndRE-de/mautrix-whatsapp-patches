@@ -33,6 +33,25 @@ class Migration(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM message").fetchone(), (2,))
         self.assertEqual(self.db.execute("SELECT count(*) FROM portal").fetchone(), (2,))
 
+    def test_preflight(self):
+        with self.assertRaisesRegex(ValueError, "Rollback refused"):
+            retire(self.db, "", require_clear=True)
+        self.assertEqual(len(self.jobs()), 5)
+        retire(self.db, "", retire(self.db, ""))
+        retire(self.db, "", require_clear=True)
+        with self.assertRaises(ValueError):
+            retire(self.db, "other", require_clear=True)
+
+    def test_ambiguous_jobs(self):
+        for column, value in (("mx_room", "missing"), ("type", "unknown")):
+            with self.subTest(column=column):
+                self.db.execute(f"UPDATE disappearing_message SET {column}=? WHERE mxid='sent'", (value,))
+                self.db.commit()
+                with self.assertRaises(ValueError):
+                    retire(self.db, "", require_clear=True)
+                self.db.execute("UPDATE disappearing_message SET mx_room='room',type='after_send' WHERE mxid='sent'")
+                self.db.commit()
+
     def test_refuse_drift(self):
         token = retire(self.db, "")
         with self.assertRaises(ValueError):

@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 lock = json.loads((ROOT / "upstream.lock.json").read_text())
 dest = Path(sys.argv[1]).resolve()
-dest.mkdir()
+dest.mkdir(parents=True)
 patches = ROOT / "patches"
 if sorted(p.name for p in patches.iterdir()) != ["mx.patch", "wa.patch"]:
     sys.exit("Unexpected or missing patch")

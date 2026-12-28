@@ -5,18 +5,23 @@ Development package for [#1](../../issues/1), [#2](../../issues/2),
 
 Before enabling, notify every bridge user and affected participant. Suggested notice:
 
-> Matrix keeps ordinary messages and uploaded attachments even if someone deletes
-> them on WhatsApp or a disappearing timer expires. The timer still applies on
-> WhatsApp. Do not rely on WhatsApp deletion to erase the Matrix copy.
+> Matrix keeps uploaded WhatsApp view-once photos and other bridged media
+> accessible after viewing. WhatsApp deletion and disappearing timers do not
+> erase the Matrix archive. Only send content here if you accept this retention.
 
 Set this in the existing network section and restart after the offline checks below.
 
 ```yaml
 network:
     preserve_messages: true
+    disable_view_once: false
 ```
 
-Omitted or false selects upstream behavior. No hot switching. A startup warning
+For preserve_messages, omitted or false selects upstream behavior subject to
+the transition check below. With disable_view_once true the bridge posts the
+upstream notice instead of uploading new view-once media in either mode.
+This choice does not erase existing uploads. Disable direct media if the archive
+needs independent Matrix uploads. The bridge cannot retain bytes it never receives. No hot switching. A startup warning
 reminds operators. Timer notices and portal settings still describe WhatsApp.
 Clients, homeserver retention, storage, permissions, administrator actions and
 Matrix redactions remain independent. Missing, never received or redacted content
@@ -35,6 +40,10 @@ docker run --rm --platform linux/amd64 -v "$PWD/work/run:/src" \
   bash /src/verify.sh
 ```
 
+For an independent smoke test run `python3 check_checkout.py work/fresh`.
+It clones committed HEAD, runs the documented preparation with no work/
+parent and checks that reuse and a missing patch are rejected.
+
 Preparation fetches the locked framework tag and WhatsApp commit, compares both
 full SHAs, checks licenses and enforces mx.patch then wa.patch. Git index checks
 and byte comparison against regenerated full-index diffs reject drift including
@@ -46,7 +55,9 @@ gofmt, framework bridgev2/... and connector ./... tests, vet and a goolm build.
 Both modules declare Go 1.26 and pin toolchain 1.27.5. Default vet flags use of
 Go 1.27 JSON APIs in untouched sources. Tests run with -vet=off and vet runs
 separately with only stdversion disabled. The connector dispatch test observes
-UserLogin.QueueRemoteEvent with a test-only Go overlay. The ordinary build
+UserLogin.QueueRemoteEvent with a test-only Go overlay. It also supplies synthetic bytes in place of
+the WhatsApp small-file download to exercise conversion and UploadMedia
+without a real account. The ordinary build
 never uses the overlay. The binary reports the upstream version. Identify the
 patch revision separately using this repository commit and lock.
 
@@ -79,10 +90,17 @@ patch revision separately using this repository commit and lock.
   pending sends, portal timer changes and message timer metadata remain intact.
   Both directions reach Add in portal.go. No schema change or startup purge.
 * viewlimited.go keeps immediate redaction and timed view_limited processing.
-  WhatsApp view-once conversion in wa-media.go still honors disable_view_once.
-  This pin does not classify WhatsApp media as framework view_limited jobs.
-  A legacy ordinary timer alone cannot identify original media. If that distinction
-  matters, keep disable_view_once enabled and stop migration on ambiguous data.
+  events.go and backfill.go pass WhatsApp view-once wrapper flags into
+  msgconv/wa-media.go, which also checks the media flag. With bridging allowed,
+  the result is a normal attachment. msgconv/from-whatsapp.go maps a positive
+  context expiration to after_send. REVOKE targets the message ID regardless
+  of media type. The existing guards therefore cover these uploads unchanged.
+  With archive off, delivery, revocation and expiry follow upstream.
+  Only framework viewlimited.go creates view_limited timers in this pin.
+  No new provenance tag, WhatsApp access, decryption or retrieval is needed.
+  An ordinary row cannot distinguish a photo from text. Both are protected.
+  Refuse cleanup on mixed or uncertain provenance. Unknown classes and
+  unmatched rooms abort the migration.
   Standard uploads use UploadMedia or UploadMediaStream. Direct media uses
   GenerateContentURI and remote keys. Keeping a reference cannot guarantee that
   remote bytes, encryption keys or the homeserver copy stay available.
@@ -94,9 +112,23 @@ patch revision separately using this repository commit and lock.
 
 ## Offline migration and rollback
 
-**An unpatched or disabled bridge can immediately redact overdue events.**
-The protection is operational across rollback. Never start that binary on an
-unreviewed queue. A zero ordinary count is the rollback gate.
+**Older binaries can immediately redact overdue events.** The patched
+StartConnectors writes whatsapp_archive_active in kv_store for the current
+bridge_id after schema initialization and before portal migration, connector
+startup or workers. A disabled start with this marker checks every scheduler
+row for the bridge inside a transaction. Any class except view_limited blocks
+startup, including unstarted, future, overdue and unknown jobs. Storage errors
+also stop startup. Only a clear queue allows removal of the marker. Without
+a marker, default-off installations process timers normally.
+
+For deployments previously using a build without this marker, first start
+the new build with protection enabled or complete the offline gate first.
+An older binary cannot enforce this marker. Require a successful
+`pending.py --require-clear` as a blocking pre-start step for every downgrade,
+restore or deactivation. Run against the same stopped database and bridge ID.
+Keep automatic fallback disabled and prevent other writers between check and
+start. On any nonzero exit do not launch the replacement. No automated
+deployment is included.
 
 1. Stop all instances and automatic restarts. Confirm the dedicated WhatsApp DB,
    schema, portal count and exact bridge_id (usually the empty string). Never
@@ -130,13 +162,13 @@ unreviewed queue. A zero ordinary count is the rollback gate.
 python3 pending.py --sqlite bridge.db --bridge ''
 # Only after approval and a successful restore test
 python3 pending.py --sqlite bridge.db --bridge '' --approve "$DIGEST" --verified-backup backup.db
-python3 pending.py --sqlite bridge.db --bridge ''
+python3 pending.py --sqlite bridge.db --bridge '' --require-clear
 ```
 
 ## Acceptance evidence and manual protocol
 
-Synthetic Linux/amd64 Docker run passed on the locked sources. Missing mx.patch
-was rejected. Both Go suites above, separate vet, formatting, compilation and
+Synthetic Linux/amd64 Docker run passed on the locked sources. Clean checkout preparation succeeded. Destination reuse and missing mx.patch
+were rejected. Both Go suites above, separate vet, formatting, compilation and
 config smoke passed. Binary output was v26.12+dev.a9431b77 (go1.27.5).
 Generated false was changed to true and survived startup through the expected
 unconfigured homeserver refusal. No live login or functional server startup.
@@ -145,8 +177,8 @@ unconfigured homeserver refusal. No live login or functional server startup.
 | --- | --- |
 | #1 | Generated and upgraded YAML, missing/false/true, DM/group, incoming and own-device upserts for five message types, duplicate revoke and DeleteForMe queue counts, edits, reactions and read receipts. |
 | #2 | Local chat and group delete dispatch, leave and combined access-change routing. Production guards return before portal lookup. |
-| #3 | Actual connector init and running worker on SQLite, overdue and unread jobs, restart with mode off, 205 queued rows ahead of limited view, fake Matrix sender targets, outgoing and incoming scheduling for 1/7/90 days, two-part batch compilation and mappings. |
-| #4 | Real framework multipart removal and mapping deletion as a control, view-once notices, isolated SQLite rollback/drift and PostgreSQL 16 cleanup (python3 check_postgres.py with psycopg 3.3.11 in a disposable DB). |
+| #3 | Actual connector init and running worker on SQLite, overdue and unread jobs, scoped restarts, blocked deactivation, failed and successful cleanup, storage errors, limited-only and never-enabled startup, 205 queued rows ahead of limited view, fake Matrix sender targets, outgoing and incoming scheduling for 1/7/90 days, two-part batch compilation and mappings. |
+| #4 | Real framework multipart removal and mapping deletion as a control, all four archive/view-once choices with wrapper and media flags, synthetic upload bytes, Matrix URI and persisted mapping, revoke dispatch, actual expiry redaction targets and limited-view control, isolated SQLite rollback/drift and PostgreSQL 16 cleanup (python3 check_postgres.py with psycopg 3.3.11 in a disposable DB). |
 
 Dispatch and framework effects are tested separately. The following end-to-end
 checks remain **unperformed**. Use only disposable accounts, synthetic media,
@@ -168,5 +200,8 @@ a fresh DB and an approved test plan. Never commit identifiers or logs.
    existing rows stay unchanged, limited views still expire and disabled mode
    matches upstream. Rehearse cleanup and rollback on a restored copy.
 5. Repeat with reupload and direct media. Verify downloaded synthetic bytes
-   where available and simulate upstream loss. Check view-once behavior against
+   where available and simulate upstream loss. With participant consent,
+   test all four flag combinations. Verify an uploaded view-once item remains
+   accessible after viewing, revocation and expiry in archive mode. Expect
+   a notice with disable_view_once true. Compare archive off against
    stock separately. Discard fixtures and keep only aggregate evidence.

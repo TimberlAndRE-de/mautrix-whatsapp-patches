@@ -22,6 +22,7 @@ with psycopg.connect() as db:
     db.commit()
     approval = retire(db, "", postgres=True)
     retire(db, "", approval, postgres=True)
+    retire(db, "", postgres=True, require_clear=True)
     rows = db.execute("SELECT bridge_id, type FROM disappearing_message ORDER BY bridge_id").fetchall()
     if rows != [("", "view_limited"), ("other", "after_send")]:
         raise RuntimeError("Timer scope mismatch")
