@@ -28,4 +28,4 @@ Maintain a small independent patch set, not a long-lived fork. Preserve already-
 2. Work on focused branches/PRs. Do not touch production, merge or release without maintainer approval.
 3. Review diffs, run tests, include commands/results and failure/rollback scenarios in PRs.
 4. Link issue(s) and update docs. Do not close unfinished issues or mark tests green without evidence.
-5. First release is a manual candidate; installation requires verified backup and approved test plan. Never run two instances against the same active login/database.
+5. Reviewed protected main merges authorize automated versioned publication under #11. Installation requires verified backup and approved test plan. Never run two instances against the same active login/database.

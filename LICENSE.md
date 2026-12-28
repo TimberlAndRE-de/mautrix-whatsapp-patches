@@ -36,10 +36,21 @@ Before authorizing publication follow [BUILD.md](BUILD.md) and these checks.
    to the source for that digest, including the MPL files and their terms.
 3. For network operation, prominently offer all interacting users the matching
    Corresponding Source over a standard network method, free of charge.
-   Mirror the extracted archive at a stable accessible URL and display the
-   offer in the user-facing service. An internal artifact link alone is
+   Use the public version-specific release link and display the
+   offer in the user-facing service. Preserve a matching mirror if hosting changes. An internal artifact link alone is
    insufficient. Keep the source available for all relevant distribution
    periods. See AGPLv3 sections 5, 6 and 13 and MPL 2.0 sections 3.1-3.4.
 
-This checklist is a distribution gate. No production service or public release
-is authorized by this patch.
+Complete this review before merging to main. Under [#11](../../issues/11)
+that merge authorizes automatic publication. Keep the public GitHub Release
+and all assets accessible without credentials for every distributed version,
+including superseded versions. Preserve independent backups for continuity.
+The embedded archive includes vendored application code and Go runtime source.
+Download runtime.tsv and extract **all** runtime-*.tar parts together for the
+Alpine build inputs. Look up each package by origin and aports commit, then
+use its APKBUILD, local patches and checksum-verified distfiles with Alpine
+abuild. The dependencies directory includes the Cargo.lock crates for
+rav1e and libdovi and go.sum module archives for yq-go. Review additional inputs fetched by build scripts and licensing of
+new dependencies before accepting changes. Stop if anything is missing.
+Automation checks inventory and delivery. Legal and participant review remain
+the responsibility of the distributor and operator.

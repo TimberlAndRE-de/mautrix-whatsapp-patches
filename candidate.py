@@ -1,6 +1,7 @@
 """Build from locked patches or smoke-test the exact candidate by image ID."""
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -15,7 +16,8 @@ TAG = LOCK["proposed_image_tag"]
 IMAGE = f"ghcr.io/{PACKAGE}:{TAG}"
 BIN = "/usr/bin/mautrix-whatsapp"
 SHARE = "/usr/share/mautrix-whatsapp"
-RECIPE = ("LICENSE", "source_offer.py", "UPSTREAM.md", "DEPLOY.md", "tracker.py", "report_upstream.py",
+RECIPE = ("runtime_source.py", "runtime-source.sha256", "test_release.py",
+          "LICENSE", "source_offer.py", "UPSTREAM.md", "DEPLOY.md", "tracker.py", "report_upstream.py",
           "test_tracker.py", "rehearse.py", ".github/actions/verify/action.yml",
           ".github/workflows/upstream.yml", "Dockerfile", "builder.lock", "runtime.lock", "notices.sha256", "NOTICES.md",
           "LICENSE.md", "prepare.py", "verify.sh", "upstream.lock.json", "candidate.py",
@@ -40,11 +42,13 @@ def run(*args):
 def labels():
     wa = LOCK["whatsapp"]
     rev = LOCK["patch_revision"]
-    require(LOCK["platforms"] == ["linux/amd64"] and
+    require(type(rev) is int and rev > 0 and re.fullmatch(r"[0-9][A-Za-z0-9_.-]{0,127}", TAG) and
+            LOCK["platforms"] == ["linux/amd64"] and
             TAG == wa["version"].removeprefix("v").replace("+", "-") + f"-p{rev}" and
             (wa["version"].endswith(wa["commit"][:8]) or wa.get("release_tag")), "Inconsistent lock")
     return {
         "org.opencontainers.image.source": f"https://github.com/{REPO}",
+        "org.opencontainers.image.documentation": f"https://github.com/{REPO}/releases/tag/{TAG}",
         "org.opencontainers.image.revision": output("git", "rev-parse", "HEAD"),
         "org.opencontainers.image.version": TAG,
         "org.opencontainers.image.licenses": "AGPL-3.0-or-later AND MPL-2.0",
@@ -101,6 +105,19 @@ def check_source(path):
                 b"checkArchiveTransition" in read("mx/bridgev2/bridge.go"), "Missing archive code")
         read("wa/vendor/modules.txt")
         read("wa/docker-run.sh")
+        read("go/LICENSE")
+        read("go/src/runtime/proc.go")
+
+
+def config_digest(saved):
+    # Classic Docker reports the config as Id, containerd can report a manifest.
+    with tarfile.open(saved) as archive:
+        entry, = json.load(archive.extractfile("manifest.json"))
+        require(IMAGE in entry["RepoTags"], "Unexpected saved image")
+        config = archive.extractfile(entry["Config"]).read()
+        require(labels().items() <= json.loads(config)["config"]["Labels"].items(),
+                "Saved image provenance mismatch")
+        return "sha256:" + hashlib.sha256(config).hexdigest()
 
 
 def smoke(image):

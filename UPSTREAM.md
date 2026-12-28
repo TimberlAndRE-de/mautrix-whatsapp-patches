@@ -2,8 +2,9 @@
 
 The **Check stable WhatsApp releases** workflow runs Tuesdays at 06:17 UTC
 and on manual dispatch from main. It has no publication, merge, tag creation
-or deployment step. A main push runs read-only image verification. Release
-approval is separate under [BUILD.md](BUILD.md).
+or deployment step. The reviewed merge to protected main authorizes the separate
+[automatic release workflow](BUILD.md). Review licenses, source inventory and
+the locked tag before merging. Tracking and PR builds cannot distribute images.
 
 ## Discovery
 

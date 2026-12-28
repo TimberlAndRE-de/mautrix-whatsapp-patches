@@ -1,7 +1,8 @@
 # Building candidate 26.12-dev.a9431b77-p1
 
-Issue [#5](../../issues/5) prepares one linux/amd64 image. No tag or release
-is created on a PR, a merge, a Git tag or an ordinary workflow run.
+Issue [#5](../../issues/5) prepares one linux/amd64 image. Under [#11](../../issues/11)
+a reviewed merge to protected main authorizes publication of a new locked
+version. PRs, upstream discovery and Git tag pushes cannot publish.
 
 ## Reproduce from a clean checkout
 
@@ -73,53 +74,70 @@ rollback. See [LICENSE.md](LICENSE.md) before distribution. The initial binary r
 v26.12+dev.a9431b77. Stable candidates use the checked tag and version from
 their lock. Patch revisions belong to the image tag.
 
-## Manual GHCR gate
+## One-time setup before merging
 
-1. Review the licenses, source availability, release commit, change notices,
-   pinned dependencies and tests. Verify licensing and third-party notices and
-   the plan for giving participants access to the matching archive. Do not
-   authorize publication until these checks pass. Record approval by setting
-   the protected ghcr environment variable DISTRIBUTION_SHA to the full
-   reviewed main commit after checking the project grant in LICENSE and exclusive
-   write access. Without the matching value the script stops before login.
-   No deployment is involved.
-2. This personal repository uses single-owner approval. Protect main and
-   restrict the [ghcr environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
-   to main. Set the repository owner as its only required reviewer, leave
-   **Prevent self-review** unchecked and disable administrator bypass. Keep
-   DISTRIBUTION_SHA scoped to ghcr. Restrict package write access to this
-   workflow and protect workflow edits. Keep package visibility consistent
-   with source availability. Set SOURCE_BASE_URL in ghcr to an operator-controlled
-   public HTTPS directory without credentials, redirects or query parameters.
-   If required reviewers are unavailable, stop.
-3. The owner manually dispatches Patched bridge on main with the exact lock
-   tag and publish enabled. Before environment approval download the same-run
-   matching-source artifact, unpack its outer ZIP and check sha256sum -c SHA256SUMS.
-   Place the unchanged version-and-hash named archive and checksum at
-   SOURCE_BASE_URL under durable public access. Never reuse a filename for other
-   bytes. Confirm an anonymous download and record its URL for the participant
-   notice. The two-day Actions artifact is temporary handoff storage only.
-   Inspect the run, commit and
-   image ID, then separately approve the pending ghcr deployment. The same
-   owner's login and numeric account ID must match the dispatch and approval.
-   A collaborator cannot dispatch or approve, regardless of permission level.
-   A bypass without a recorded approval, rejection, ambiguous review history,
-   stale main or retry fails closed. For a new attempt review the exact SHA
-   again and start a fresh run. Clear DISTRIBUTION_SHA after the decision.
-4. Only the dependent publish job has package write permission. It downloads
-   the same-run image artifact, checks the tested image ID, repeats offline smoke,
-   compares the anonymous HTTPS download byte-for-byte with the embedded
-   source before login and stops on a missing or different file. It then
-   checks the authenticated registry. Only explicit missing-manifest or
-   missing-repository responses allow the single versioned push. The job
-   pulls that tag back, compares IDs and repeats smoke. Record the digest.
-   No latest tag, automatic GitHub Release, merge or deployment is implemented.
+* Require reviewed PRs and successful verification on main. Block direct and
+  force pushes, deletion and bypass. Review workflow changes as trusted code.
+  Protect version tags against modification and deletion. Allow release tag
+  creation by this workflow. Enable [release immutability](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
+  before the first publication. Keep the repository public.
+* Keep the ghcr environment restricted to the main **branch** only. Remove
+  required reviewers, wait timers, prior approval rules and obsolete variables
+  DISTRIBUTION_SHA and SOURCE_BASE_URL. No PAT, Pages, per-version edits or
+  dispatch. Allow the built-in Actions token contents and packages write
+  only in the publisher. Grant this repository Actions write access to its
+  linked GHCR package. Restrict package writers and release/tag creators to
+  the trusted workflow. Audit inherited rights, other workflows and tokens.
+  Confirm package visibility separately. New packages may start private.
+* A registry existence check and push are separate operations. Exclusive
+  writers are essential even with serialized jobs. Never enable other
+  publication paths. Verify source, notices and dependency rights under
+  [LICENSE.md](LICENSE.md) in review. Deployment is always separate.
 
-The workflow serializes publishers. A registry lookup followed by a push is
-not an atomic create-only operation. Require exclusive package writers or an
-enforced registry immutability rule before approval. An external writer could
-otherwise race the lookup. If the post-push check fails, stop distribution,
-investigate the digest and use a new reviewed patch revision. Never replace
-an existing tag. Earlier build, source, permission or smoke failures stop
-before the push. A rollback must use a previously verified digest and pass
-the offline gate in ARCHIVE.md.
+## Publication and recovery
+
+All PRs run verification plus a disposable source rehearsal. Main builds run
+the same patch, database, test, build, smoke, local registry and rollback
+gates. The protected job receives the exact same-run artifact by ID and
+checks the tar SHA-256, image ID, labels, config and embedded source.
+It checks current main before writes. An already authorized remote operation
+can finish after main advances. Only the publisher is serialized. Re-run
+the current main checks if a pending job was superseded.
+
+The publisher creates a draft targeted at the exact commit. It adds missing
+assets without replacement, verifies GitHub asset digests, publishes without
+marking latest and verifies the immutable release and tag. It compares all
+public downloads byte for byte without credentials before the final GHCR
+absence check and single-platform push. Pull-back verifies the config ID and
+smoke tests. No latest image, automatic upgrade or production access.
+
+Use the OCI documentation label or the version-specific page, for example
+[26.12-dev.a9431b77-p1](https://github.com/TimberlAndRE-de/mautrix-whatsapp-patches/releases/tag/26.12-dev.a9431b77-p1)
+once released. Download every asset and run `sha256sum -c SHA256SUMS`.
+Match candidate.json to the registry config digest and revision. Share the direct
+source link there and the release page with participants. GitHub's automatic
+repository zip omits the prepared trees. Preserve the release and assets.
+
+The source rehearsal needs additional disk space and HTTPS access to
+raw.githubusercontent.com, distfiles.alpinelinux.org, static.crates.io and
+proxy.golang.org. runtime.tsv maps
+installed packages to Alpine origins, licenses and aports commits. The
+collector reads recipes as data, checks SHA-512 entries and locks the ordered
+file inventory including recipes, hooks, Rust crates and Go modules in runtime-source.sha256. Review
+changes to the APKBUILD format, sources, auxiliary files and license terms
+before updating this fingerprint. A mismatch reports the computed hash.
+
+* On interruption, rerun failed jobs while the original artifact is available
+  (two days). Matching draft uploads resume. A published source-only release
+  can proceed only with identical assets, commit and tested image. A missing
+  public asset or checksum error always blocks a push. Inspect release
+  immutability and public visibility if verification fails.
+* An existing image with matching release metadata is skipped without writes,
+  even on later main commits. If the push result was uncertain, independently
+  pull by digest and run the smoke test at the released revision before use.
+  Treat any conflict, orphan tag, incomplete upload or unverifiable state as
+  blocked. Preserve evidence and historical assets. Never retag or replace.
+* For changed binaries or an unrecoverable version, review a PR increasing
+  patch_revision and the matching proposed_image_tag suffix in upstream.lock.json
+  (for example p1 to p2). Leave released versions intact. See [DEPLOY.md](DEPLOY.md)
+  for independent promotion, participant notice and rollback.

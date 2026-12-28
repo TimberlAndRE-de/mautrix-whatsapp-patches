@@ -11,6 +11,9 @@ https://github.com/TimberlAndRE-de/mautrix-whatsapp-patches.
 Provide the matching archive to recipients and prominently offer it to
 network users. Include this notice and provide the full modified source
 with any redistribution. Alpine packages retain their respective licenses.
+See runtime.tsv and the runtime tar files in the release linked by the
+org.opencontainers.image.documentation label. Go terms are in go/LICENSE
+and go/PATENTS in the source archive.
 
 Modified 2026-12-28 by the mautrix-whatsapp-patches project for opt-in
 archive retention and startup protection. See recipe/ARCHIVE.md for changes

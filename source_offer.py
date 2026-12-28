@@ -1,51 +1,70 @@
-"""Stage source from an exact image and validate the participant-facing copy."""
+"""Assemble corresponding sources and compare anonymous GitHub downloads."""
 import hashlib
+import json
 from pathlib import Path
+import tarfile
 import tempfile
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from candidate import IMAGE, SHARE, TAG, check_source, output, require, run
+from candidate import IMAGE, REPO, SHARE, TAG, check_source, config_digest, output, require, run
+import runtime_source
+
+RELEASE = f"https://github.com/{REPO}/releases"
+BASE = f"{RELEASE}/download/{TAG}"
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
+class AssetRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urlsplit(newurl)
+        require(req.full_url.startswith(BASE + "/") and parts.scheme == "https" and
+                parts.netloc in ("release-assets.githubusercontent.com", "objects.githubusercontent.com"),
+                "Unexpected release asset redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def extract(image_id, directory):
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def stage(image_id, directory, config):
     cid = output("docker", "create", "--network=none", image_id)
+    archive = directory / "source.tar.gz"
     try:
         run("docker", "cp", cid + ":" + SHARE + "/source.tar.gz", directory)
     finally:
         run("docker", "rm", "-v", cid)
-    path = directory / "source.tar.gz"
-    check_source(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    archive = directory / f"{TAG}-{digest}.tar.gz"
-    path.rename(archive)
-    (directory / "SHA256SUMS").write_bytes(f"{digest}  {archive.name}\n".encode())
-    return archive
+    check_source(archive)
+    with tarfile.open(archive) as src:
+        for name in ("recipe/NOTICES.md", "recipe/LICENSE.md", "wa/LICENSE",
+                     "wa/LICENSE.exceptions", "mx/LICENSE"):
+            filename = "MPL-2.0" if name == "mx/LICENSE" else Path(name).name
+            (directory / filename).write_bytes(src.extractfile(name).read())
+    runtime_source.bundle(image_id, directory)
+    metadata = dict(image=IMAGE, image_id=image_id, config=config, revision=output("git", "rev-parse", "HEAD"),
+                    source=BASE + "/source.tar.gz", sha256=digest(archive))
+    (directory / "candidate.json").write_bytes((json.dumps(metadata, sort_keys=True) + "\n").encode())
+    sums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(directory.iterdir()))
+    (directory / "SHA256SUMS").write_bytes(sums.encode())
 
 
-def check_url(base, path):
-    parts = urlsplit(base)
-    require(parts.scheme == "https" and parts.hostname and not parts.username and
-            not parts.password and not parts.query and not parts.fragment, "Public HTTPS source URL required")
-    url = base.rstrip("/") + "/" + path.name
-    with build_opener(NoRedirect).open(url, timeout=60) as response:
-        require(response.status == 200 and
-                response.read(path.stat().st_size + 1) == path.read_bytes(),
-                "Participant source differs from tested image")
-    print("Verified corresponding source", url)
-
-
-def verify_offer(image_id, base):
-    with tempfile.TemporaryDirectory() as tmp:
-        check_url(base, extract(image_id, Path(tmp)))
+def verify_asset(path):
+    # No gh, cookies, token, or credentials on the initial request or redirect.
+    with build_opener(AssetRedirect).open(BASE + "/" + path.name, timeout=120) as response:
+        require(response.status == 200, f"Unavailable asset {path.name}")
+        with path.open("rb") as stream:
+            while True:
+                block = stream.read(1024 * 1024)
+                require(response.read(len(block) or 1) == block, f"Wrong public bytes for {path.name}")
+                if not block:
+                    break
 
 
 if __name__ == "__main__":
     dest = Path("work/source")
     dest.mkdir(parents=True)
-    print(extract(output("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"), dest))
+    with tempfile.TemporaryDirectory() as tmp:
+        saved = Path(tmp) / "image.tar"
+        run("docker", "save", "-o", saved, IMAGE)
+        stage(output("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"), dest, config_digest(saved))

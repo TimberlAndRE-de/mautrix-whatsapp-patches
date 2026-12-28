@@ -1,14 +1,10 @@
 import copy
-import io
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import candidate
-import publish
 import report_upstream as reports
-import source_offer
 import tracker
 
 
@@ -158,30 +154,3 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(len(self.items), 1)
             with self.assertRaises(RuntimeError):
                 reports.report(dict(self.env, GITHUB_SHA="stale"))
-
-
-class SourceOffer(unittest.TestCase):
-    def test_exact_public_bytes(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("source_offer.build_opener") as opener:
-            archive = Path(tmp) / "fixture.tar.gz"
-            archive.write_bytes(b"fixture")
-            for base in ("", "http://example.invalid", "https://example.invalid/?secret=x"):
-                with self.assertRaises(RuntimeError):
-                    source_offer.check_url(base, archive)
-            for data in (b"fixture", b"fixture-extra", b"short"):
-                response = io.BytesIO(data)
-                response.status = 200
-                opener.return_value.open.return_value = response
-                if data == b"fixture":
-                    source_offer.check_url("https://example.invalid", archive)
-                else:
-                    with self.assertRaises(RuntimeError):
-                        source_offer.check_url("https://example.invalid", archive)
-
-    def test_no_login_on_missing_offer(self):
-        with patch("publish.authorize"), patch("publish.run"), patch(
-                "publish.smoke", return_value="expected"), patch(
-                "publish.verify_offer", side_effect=RuntimeError), patch("publish.subprocess.run") as login:
-            with self.assertRaises(RuntimeError):
-                publish.publish({"TESTED_ID": "expected", "SOURCE_BASE_URL": ""})
-            login.assert_not_called()
