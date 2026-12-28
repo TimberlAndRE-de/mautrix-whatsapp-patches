@@ -9,7 +9,7 @@ import tempfile
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from candidate import IMAGE, PACKAGE, REPO, TAG, labels, output, require, run, smoke
+from candidate import IMAGE, PACKAGE, REPO, TAG, config_digest, labels, output, require, run, smoke
 from source_offer import BASE, digest, stage, verify_asset
 
 
@@ -86,9 +86,9 @@ def assets(release):
     return hashes
 
 
-def sources(env, directory, release):
+def sources(env, directory, release, config):
     revision = env["GITHUB_SHA"]
-    body = notes(revision, env["TESTED_ID"])
+    body = notes(revision, config)
     expected = {p.name: "sha256:" + digest(p) for p in directory.iterdir()}
     authorize(env)
     if release is None:
@@ -112,7 +112,7 @@ def sources(env, directory, release):
         verify_asset(asset)
 
 
-def push(env):
+def push(env, config):
     subprocess.run(["docker", "login", "ghcr.io", "-u", env["GITHUB_ACTOR"], "--password-stdin"],
                    input=env["GH_TOKEN"], text=True, check=True)
     try:
@@ -121,7 +121,7 @@ def push(env):
         require(registry(env) is None, "Refusing to overwrite an existing GHCR tag")
         authorize(env)
         run("docker", "push", "--platform=linux/amd64", IMAGE)
-        require(registry(env) == env["TESTED_ID"], "Unexpected registry config")
+        require(registry(env) == config, "Unexpected registry config")
         run("docker", "pull", "--platform=linux/amd64", IMAGE)
         require(smoke(IMAGE) == env["TESTED_ID"], "Pulled image differs")
         print(output("docker", "image", "inspect", IMAGE, "--format", "{{json .RepoDigests}}"))
@@ -144,10 +144,11 @@ def publish(env):
     require(digest(Path("candidate.tar")) == env["TESTED_SHA256"], "Artifact checksum mismatch")
     run("docker", "load", "--input", "candidate.tar")
     require(smoke(IMAGE) == env["TESTED_ID"], "Different image from build job")
+    config = config_digest(Path("candidate.tar"))
     with tempfile.TemporaryDirectory() as tmp:
-        stage(env["TESTED_ID"], Path(tmp))
-        sources(env, Path(tmp), release)
-    push(env)
+        stage(env["TESTED_ID"], Path(tmp), config)
+        sources(env, Path(tmp), release, config)
+    push(env, config)
 
 
 if __name__ == "__main__":

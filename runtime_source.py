@@ -1,6 +1,10 @@
 """Collect the exact Alpine recipes and verified inputs without running APKBUILD."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import hashlib
+import io
+import tomllib
+import zipfile
 from pathlib import Path
 import re
 import tarfile
@@ -77,6 +81,61 @@ def collect(directory, origin, commit):
         (target / filename).write_bytes(data)
 
 
+def module_hash(data):
+    # Go's h1 hashes the sorted list of file checksums and paths.
+    index = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for name in sorted(archive.namelist()):
+            checksum = hashlib.sha256(archive.read(name)).hexdigest()
+            index.update(f"{checksum}  {name}\n".encode())
+    return "h1:" + base64.b64encode(index.digest()).decode()
+
+
+def dependencies(directory):
+    # The three locked Alpine builds with network-fetched runtime dependencies.
+    inputs = {}
+    for origin in ("rav1e", "libdovi", "yq-go"):
+        source, = (directory / origin).glob("*/*.tar.gz")
+        with tarfile.open(source) as archive:
+            locks = [name for name in archive.getnames() if name.endswith(("/Cargo.lock", "/go.sum"))]
+            require(locks, f"Missing dependency lock for {origin}")
+            for name in locks:
+                text = archive.extractfile(name).read().decode()
+                if name.endswith("/Cargo.lock"):
+                    for pkg in tomllib.loads(text)["package"]:
+                        if "source" not in pkg:
+                            continue
+                        require(pkg["source"] == "registry+https://github.com/rust-lang/crates.io-index",
+                                "Review non-registry dependency")
+                        crate = pkg["name"]
+                        filename = f"{crate}-{pkg['version']}.crate"
+                        url = f"https://static.crates.io/crates/{crate}/{filename}"
+                        inputs[url] = (filename, pkg["checksum"])
+                else:
+                    for line in text.splitlines():
+                        module, version, checksum = line.split()
+                        if version.endswith("/go.mod"):
+                            continue
+                        escaped = re.sub("[A-Z]", lambda m: "!" + m[0].lower(), module)
+                        url = f"https://proxy.golang.org/{escaped}/@v/{version}.zip"
+                        inputs[url] = (escaped.replace("/", "_") + "-" + version + ".zip", checksum)
+
+    dest = directory / "dependencies"
+    dest.mkdir()
+
+    def fetch(url):
+        filename, checksum = inputs[url]
+        require(re.fullmatch(r"[\w!][\w.!+-]*", filename), f"Invalid dependency name {filename}")
+        data = download(url)
+        actual = module_hash(data) if filename.endswith(".zip") else hashlib.sha256(data).hexdigest()
+        require(actual == checksum, f"Wrong dependency checksum for {filename}")
+        with (dest / filename).open("xb") as stream:
+            stream.write(data)
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(fetch, sorted(inputs)))
+
+
 def inventory_hash(directory, files):
     index = hashlib.sha256()
     for path in files:
@@ -102,6 +161,7 @@ def bundle(image_id, dest):
                     job.result()
                 except Exception as err:
                     raise RuntimeError(f"Missing runtime source for {pair}") from err
+        dependencies(directory)
         # Independently extractable archives below GitHub's per-asset limit.
         files = sorted((p for p in directory.rglob("*") if p.is_file()),
                        key=lambda p: p.relative_to(directory).as_posix())

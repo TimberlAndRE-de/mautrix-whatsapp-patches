@@ -12,8 +12,8 @@ group members and new participants. Explain who can read the archive, access
 controls, retention period, backup handling and how to request removal. Give
 the exact version-matched anonymous source URL and checksum from [BUILD.md](BUILD.md).
 Read the org.opencontainers.image.documentation label of the approved
-image by digest. Match candidate.json against the pulled image ID, revision
-and version. Share the permanent release page, direct source.tar.gz URL and
+image by digest. Match candidate.json against the manifest config digest,
+revision and version. Docker may show the manifest digest as its local ID. Share the permanent release page, direct source.tar.gz URL and
 SHA256SUMS including runtime sources. Verify downloads without signing in.
 Keep the offer prominent for new users and switch it with the running digest
 on upgrade or rollback. A missing or mismatched release blocks deployment. Record that notice was delivered

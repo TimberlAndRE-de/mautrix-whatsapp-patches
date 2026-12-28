@@ -7,7 +7,6 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request
 
-import candidate
 import publish as p
 import runtime_source as runtime
 import source_offer as offer
@@ -24,6 +23,8 @@ class Publication(unittest.TestCase):
         for name in ("run", "output", "stage", "digest", "registry", "api", "verify_asset", "smoke", "labels"):
             setattr(self, name, self.enterContext(patch.object(p, name)))
         self.login = self.enterContext(patch("publish.subprocess.run"))
+        self.config = "sha256:" + "b"*64
+        self.enterContext(patch("publish.config_digest", return_value=self.config))
         self.labels.return_value = {"org.opencontainers.image.revision": "commit"}
         self.api.side_effect = self.github
         self.release = None
@@ -38,7 +39,7 @@ class Publication(unittest.TestCase):
         self.names = {"source.tar.gz", "runtime-001.tar", "runtime.tsv", "candidate.json", "SHA256SUMS",
                       "LICENSE", "LICENSE.md", "MPL-2.0", "NOTICES.md", "LICENSE.exceptions"}
 
-    def assemble(self, image_id, directory):
+    def assemble(self, image_id, directory, config):
         for name in self.names:
             (directory / name).write_bytes(b"fixture")
 
@@ -53,7 +54,7 @@ class Publication(unittest.TestCase):
             self.assertIsNone(self.release)
             self.assertIn("draft=true", args)
             self.release = dict(tag_name=p.TAG, id=1, draft=True, target_commitish="commit",
-                                body=p.notes("commit", ENV["TESTED_ID"]), assets=[])
+                                body=p.notes("commit", self.config), assets=[])
         elif path == "releases/1":
             if args:
                 self.assertIn("make_latest=false", args)
@@ -74,11 +75,11 @@ class Publication(unittest.TestCase):
         if args[:2] == ("docker", "push"):
             self.assertIsNone(self.image)
             self.assertEqual(self.verify_asset.call_count, len(self.names))
-            self.image = ENV["TESTED_ID"]
+            self.image = self.config
 
     def test_release_then_skip_even_on_new_main_build(self):
         p.publish(ENV)
-        self.assertEqual(self.image, ENV["TESTED_ID"])
+        self.assertEqual(self.image, self.config)
         self.run.reset_mock()
         p.publish(dict(ENV, TESTED_ID="different"))
         self.run.assert_not_called()
@@ -121,20 +122,22 @@ class Publication(unittest.TestCase):
         self.login.assert_not_called()
         self.run.side_effect = self.execute
         p.publish(ENV)
-        self.assertEqual(self.image, ENV["TESTED_ID"])
+        self.assertEqual(self.image, self.config)
 
     def test_source_published_image_absent(self):
-        self.verify_asset.side_effect = HTTPError("asset", 404, "", {}, None)
+        error = HTTPError("asset", 404, "", {}, None)
+        self.addCleanup(error.close)
+        self.verify_asset.side_effect = error
         with self.assertRaises(HTTPError):
             p.publish(ENV)
         self.login.assert_not_called()
-        self.smoke.return_value = "other"
+        self.release["assets"][0]["digest"] = "sha256:wrong"
         with self.assertRaisesRegex(RuntimeError, "Conflicting"):
-            p.publish(dict(ENV, TESTED_ID="other"))
-        self.smoke.return_value = ENV["TESTED_ID"]
+            p.publish(ENV)
+        self.release["assets"][0]["digest"] = "sha256:checksum"
         self.verify_asset.reset_mock(side_effect=True)
         p.publish(ENV)
-        self.assertEqual(self.image, ENV["TESTED_ID"])
+        self.assertEqual(self.image, self.config)
 
     def test_racing_writer_and_new_main(self):
         self.registry.side_effect = [None, "occupied"]

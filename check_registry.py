@@ -1,9 +1,12 @@
 """Exercise upload/pull on an ephemeral loopback-only registry, never GHCR."""
+import json
+from pathlib import Path
+import tempfile
 import secrets
 import subprocess
 import time
 
-from candidate import IMAGE, TAG, output, require, run, smoke
+from candidate import IMAGE, TAG, config_digest, output, require, run, smoke
 
 REGISTRY = "registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586"
 
@@ -25,6 +28,16 @@ if __name__ == "__main__":
         local = f"{address}/candidate:{TAG}"
         run("docker", "tag", image_id, local)
         run("docker", "push", "--platform=linux/amd64", local)
+        manifest = output("docker", "run", "--rm", "--network=host", "--entrypoint", "curl",
+                          image_id, "-fsS", "--noproxy", "*", "-H",
+                          "Accept: application/vnd.oci.image.manifest.v1+json, "
+                          "application/vnd.docker.distribution.manifest.v2+json",
+                          f"http://{address}/v2/candidate/manifests/{TAG}")
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / "candidate.tar"
+            run("docker", "save", "-o", saved, IMAGE)
+            require(config_digest(saved) == json.loads(manifest)["config"]["digest"],
+                    "Registry config differs from saved image")
         run("docker", "image", "rm", local)
         run("docker", "pull", "--platform=linux/amd64", local)
         require(smoke(local) == image_id, "Registry round trip changed the tested image")

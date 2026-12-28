@@ -3,10 +3,11 @@ import hashlib
 import json
 from pathlib import Path
 import tarfile
+import tempfile
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from candidate import IMAGE, REPO, SHARE, TAG, check_source, output, require, run
+from candidate import IMAGE, REPO, SHARE, TAG, check_source, config_digest, output, require, run
 import runtime_source
 
 RELEASE = f"https://github.com/{REPO}/releases"
@@ -27,7 +28,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def stage(image_id, directory):
+def stage(image_id, directory, config):
     cid = output("docker", "create", "--network=none", image_id)
     archive = directory / "source.tar.gz"
     try:
@@ -41,7 +42,7 @@ def stage(image_id, directory):
             filename = "MPL-2.0" if name == "mx/LICENSE" else Path(name).name
             (directory / filename).write_bytes(src.extractfile(name).read())
     runtime_source.bundle(image_id, directory)
-    metadata = dict(image=IMAGE, config=image_id, revision=output("git", "rev-parse", "HEAD"),
+    metadata = dict(image=IMAGE, image_id=image_id, config=config, revision=output("git", "rev-parse", "HEAD"),
                     source=BASE + "/source.tar.gz", sha256=digest(archive))
     (directory / "candidate.json").write_bytes((json.dumps(metadata, sort_keys=True) + "\n").encode())
     sums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(directory.iterdir()))
@@ -63,4 +64,7 @@ def verify_asset(path):
 if __name__ == "__main__":
     dest = Path("work/source")
     dest.mkdir(parents=True)
-    stage(output("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"), dest)
+    with tempfile.TemporaryDirectory() as tmp:
+        saved = Path(tmp) / "image.tar"
+        run("docker", "save", "-o", saved, IMAGE)
+        stage(output("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"), dest, config_digest(saved))

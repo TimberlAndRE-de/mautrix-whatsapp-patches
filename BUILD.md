@@ -114,15 +114,16 @@ smoke tests. No latest image, automatic upgrade or production access.
 Use the OCI documentation label or the version-specific page, for example
 [26.12-dev.a9431b77-p1](https://github.com/TimberlAndRE-de/mautrix-whatsapp-patches/releases/tag/26.12-dev.a9431b77-p1)
 once released. Download every asset and run `sha256sum -c SHA256SUMS`.
-Match candidate.json to the Docker image ID and revision. Share the direct
+Match candidate.json to the registry config digest and revision. Share the direct
 source link there and the release page with participants. GitHub's automatic
 repository zip omits the prepared trees. Preserve the release and assets.
 
 The source rehearsal needs additional disk space and HTTPS access to
-raw.githubusercontent.com and distfiles.alpinelinux.org. runtime.tsv maps
+raw.githubusercontent.com, distfiles.alpinelinux.org, static.crates.io and
+proxy.golang.org. runtime.tsv maps
 installed packages to Alpine origins, licenses and aports commits. The
 collector reads recipes as data, checks SHA-512 entries and locks the ordered
-file inventory including recipes and hooks in runtime-source.sha256. Review
+file inventory including recipes, hooks, Rust crates and Go modules in runtime-source.sha256. Review
 changes to the APKBUILD format, sources, auxiliary files and license terms
 before updating this fingerprint. A mismatch reports the computed hash.
 

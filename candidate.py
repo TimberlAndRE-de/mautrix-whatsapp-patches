@@ -1,6 +1,7 @@
 """Build from locked patches or smoke-test the exact candidate by image ID."""
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -41,7 +42,8 @@ def run(*args):
 def labels():
     wa = LOCK["whatsapp"]
     rev = LOCK["patch_revision"]
-    require(LOCK["platforms"] == ["linux/amd64"] and
+    require(type(rev) is int and rev > 0 and re.fullmatch(r"[0-9][A-Za-z0-9_.-]{0,127}", TAG) and
+            LOCK["platforms"] == ["linux/amd64"] and
             TAG == wa["version"].removeprefix("v").replace("+", "-") + f"-p{rev}" and
             (wa["version"].endswith(wa["commit"][:8]) or wa.get("release_tag")), "Inconsistent lock")
     return {
@@ -105,6 +107,17 @@ def check_source(path):
         read("wa/docker-run.sh")
         read("go/LICENSE")
         read("go/src/runtime/proc.go")
+
+
+def config_digest(saved):
+    # Classic Docker reports the config as Id, containerd can report a manifest.
+    with tarfile.open(saved) as archive:
+        entry, = json.load(archive.extractfile("manifest.json"))
+        require(IMAGE in entry["RepoTags"], "Unexpected saved image")
+        config = archive.extractfile(entry["Config"]).read()
+        require(labels().items() <= json.loads(config)["config"]["Labels"].items(),
+                "Saved image provenance mismatch")
+        return "sha256:" + hashlib.sha256(config).hexdigest()
 
 
 def smoke(image):

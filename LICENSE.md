@@ -49,7 +49,8 @@ The embedded archive includes vendored application code and Go runtime source.
 Download runtime.tsv and extract **all** runtime-*.tar parts together for the
 Alpine build inputs. Look up each package by origin and aports commit, then
 use its APKBUILD, local patches and checksum-verified distfiles with Alpine
-abuild. Review additional inputs fetched by build scripts and licensing of
+abuild. The dependencies directory includes the Cargo.lock crates for
+rav1e and libdovi and go.sum module archives for yq-go. Review additional inputs fetched by build scripts and licensing of
 new dependencies before accepting changes. Stop if anything is missing.
 Automation checks inventory and delivery. Legal and participant review remain
 the responsibility of the distributor and operator.
