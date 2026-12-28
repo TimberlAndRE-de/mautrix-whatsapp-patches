@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 root=$PWD
 tmp=$(mktemp -d)
 export GOTOOLCHAIN=local
-export GOFLAGS=-mod=readonly
+export GOFLAGS="-mod=readonly -trimpath"
 test "$(go env GOVERSION)" = go1.27.5
 test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
 test -s wa/LICENSE.exceptions
@@ -52,3 +52,6 @@ if ./bridge -c sample.yaml >startup 2>&1; then exit 1; fi
 grep -q 'homeserver.address not configured' startup
 grep -qx '    preserve_messages: true' sample.yaml
 echo "Archive checks passed"
+if [[ $# == 1 ]]; then
+    cp ./bridge "$1"
+fi
