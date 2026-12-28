@@ -56,6 +56,41 @@ class Discovery(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             tracker.proposal(dict(info, version="v99.11"))
 
+    def test_same_calendar_promotion_requires_dev_and_strict_descent(self):
+        base, head = "a" * 40, "b" * 40
+        dev = "v26.12+dev.aaaaaaaa"
+        cases = [
+            (dev, base, "new"),
+            (dev.replace(base[:8], head[:8]), base, "older"),
+            (dev, head, "older"),
+            (dev, "c" * 40, "divergent"),
+            ("v26.12", base, "older"),
+            ("v26.12.0", base, "older"),
+            ("v26.12+other", base, "older"),
+            ("v26.12.1+dev.aaaaaaaa", base, "older"),
+        ]
+        for version, merge_base, expected in cases:
+            info = {}
+            # Only a valid promotion may read the candidate's dependency and version.
+            replies = ["", "", merge_base]
+            if expected == "new":
+                replies.extend(["", "maunium.net/go/mautrix v0.34.0", 'Version: "26.12",'])
+            with self.subTest(version=version, merge_base=merge_base), patch.dict(
+                    tracker.LOCK["whatsapp"], commit=base, version=version), patch(
+                    "tracker.releases", return_value=[release("v0.2612.0")]), patch(
+                    "tracker.resolve", side_effect=[head, "d" * 40]), patch(
+                    "tracker.git", side_effect=replies):
+                if expected == "divergent":
+                    with self.assertRaisesRegex(RuntimeError, "Divergent"):
+                        tracker.discover(info)
+                else:
+                    self.assertEqual(tracker.discover(info), expected)
+                if expected == "new":
+                    lock = tracker.proposal(info)
+                    self.assertEqual(lock["whatsapp"]["commit"], head)
+                    self.assertEqual(lock["whatsapp"]["release_tag"], "v0.2612.0")
+                    self.assertEqual(lock["proposed_image_tag"], "26.12-p1")
+
     def test_unchanged_and_older(self):
         with patch("tracker.releases", return_value=[release("v0.2601.0")]), patch(
                 "tracker.resolve", return_value=tracker.LOCK["whatsapp"]["commit"]):

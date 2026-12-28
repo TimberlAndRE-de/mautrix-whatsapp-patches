@@ -11,8 +11,12 @@ Run `python3 tracker.py` from the repository root for a read-only scan.
 It pages through [official releases](https://github.com/mautrix/whatsapp/releases)
 and selects the highest non-draft, non-prerelease v0.YYMM.N by numeric value.
 No branch tips, dev builds, arbitrary tags or moving image aliases are used.
-An equal commit is unchanged. Earlier ancestors and non-increasing calendar
-versions are ignored. Divergent history and unknown metadata require review.
+An equal commit is unchanged. Ancestors and lower calendar versions are ignored.
+At the same calendar version, a stable release is eligible only when its
+commit strictly descends from the locked `+dev.<short SHA>` build. For
+example, v26.12+dev.aaaaaaaa can advance to v0.2612.0 under that condition.
+A second stable commit for the same version cannot replace the first.
+Divergent history and unknown metadata require review.
 A failed request fails the scan. The tracker never falls back to another release.
 
 The release tag is resolved to the peeled commit. Git merge-base verifies

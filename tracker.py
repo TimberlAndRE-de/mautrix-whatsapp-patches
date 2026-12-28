@@ -99,8 +99,13 @@ def discover(info):
         if status != "new":
             return status
         new = tuple(map(int, CAL.fullmatch(tag).groups()))
-        old = tuple(map(int, LOCK["whatsapp"]["version"][1:].split("+")[0].split(".")))
-        if new <= (old + (0,))[:3]:
+        version, _, metadata = LOCK["whatsapp"]["version"].partition("+")
+        old = tuple(map(int, version[1:].split(".")))
+        old = (old + (0,))[:3]
+        # Strict descent was verified above. Only a pinned dev build can
+        # advance to its stable release without increasing the calendar tuple.
+        is_dev = metadata == f"dev.{base[:8]}"
+        if new < old or (new == old and not is_dev):
             return "older"
         targets = {line[6:] for line in (ROOT / "patches/wa.patch").read_text().splitlines()
                    if line.startswith("+++ b/")}
