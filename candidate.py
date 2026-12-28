@@ -15,7 +15,8 @@ TAG = LOCK["proposed_image_tag"]
 IMAGE = f"ghcr.io/{PACKAGE}:{TAG}"
 BIN = "/usr/bin/mautrix-whatsapp"
 SHARE = "/usr/share/mautrix-whatsapp"
-RECIPE = ("LICENSE", "source_offer.py", "UPSTREAM.md", "DEPLOY.md", "tracker.py", "report_upstream.py",
+RECIPE = ("runtime_source.py", "runtime-source.sha256", "test_release.py",
+          "LICENSE", "source_offer.py", "UPSTREAM.md", "DEPLOY.md", "tracker.py", "report_upstream.py",
           "test_tracker.py", "rehearse.py", ".github/actions/verify/action.yml",
           ".github/workflows/upstream.yml", "Dockerfile", "builder.lock", "runtime.lock", "notices.sha256", "NOTICES.md",
           "LICENSE.md", "prepare.py", "verify.sh", "upstream.lock.json", "candidate.py",
@@ -45,6 +46,7 @@ def labels():
             (wa["version"].endswith(wa["commit"][:8]) or wa.get("release_tag")), "Inconsistent lock")
     return {
         "org.opencontainers.image.source": f"https://github.com/{REPO}",
+        "org.opencontainers.image.documentation": f"https://github.com/{REPO}/releases/tag/{TAG}",
         "org.opencontainers.image.revision": output("git", "rev-parse", "HEAD"),
         "org.opencontainers.image.version": TAG,
         "org.opencontainers.image.licenses": "AGPL-3.0-or-later AND MPL-2.0",
@@ -101,6 +103,8 @@ def check_source(path):
                 b"checkArchiveTransition" in read("mx/bridgev2/bridge.go"), "Missing archive code")
         read("wa/vendor/modules.txt")
         read("wa/docker-run.sh")
+        read("go/LICENSE")
+        read("go/src/runtime/proc.go")
 
 
 def smoke(image):

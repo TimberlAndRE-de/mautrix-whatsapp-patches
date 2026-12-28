@@ -24,7 +24,7 @@ if __name__ == "__main__":
             raise RuntimeError("Registry not ready")
         local = f"{address}/candidate:{TAG}"
         run("docker", "tag", image_id, local)
-        run("docker", "push", local)
+        run("docker", "push", "--platform=linux/amd64", local)
         run("docker", "image", "rm", local)
         run("docker", "pull", "--platform=linux/amd64", local)
         require(smoke(local) == image_id, "Registry round trip changed the tested image")

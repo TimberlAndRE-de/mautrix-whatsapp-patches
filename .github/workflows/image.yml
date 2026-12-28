@@ -3,17 +3,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Exact version from upstream.lock.json
-        required: true
-        type: string
-      publish:
-        description: Request GHCR publication after owner approval
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -23,39 +12,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
       image_id: ${{ steps.save.outputs.image_id }}
+      sha256: ${{ steps.save.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/verify
-      - name: Save tested image for approval
+      - name: Rehearse complete source assembly without publication
+        if: github.event_name == 'pull_request'
+        run: python3 source_offer.py
+      - name: Save the verified main image
         id: save
         if: >-
-          github.event_name == 'workflow_dispatch' && inputs.publish &&
-          github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-          github.actor == github.repository_owner
-        env:
-          REQUESTED: ${{ inputs.tag }}
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches'
         run: |
           set -euo pipefail
-          test "$REQUESTED" = "$(python3 -c 'from candidate import TAG; print(TAG)')"
           image=$(python3 -c 'from candidate import IMAGE; print(IMAGE)')
           echo "image_id=$(docker image inspect --format '{{.Id}}' "$image")" >> "$GITHUB_OUTPUT"
           docker save -o candidate.tar "$image"
-          python3 source_offer.py
+          echo "sha256=$(sha256sum candidate.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         if: steps.save.outcome == 'success'
         with:
-          name: matching-source
-          path: work/source/
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.save.outcome == 'success'
-        with:
-          name: verified-image
+          name: verified-image-${{ github.run_attempt }}
           path: candidate.tar
           if-no-files-found: error
           retention-days: 2
@@ -64,20 +47,17 @@ jobs:
   publish:
     needs: verify
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.publish &&
-      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-      github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches' &&
-      github.actor == github.repository_owner &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches' &&
       needs.verify.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     concurrency:
       group: ghcr-publish
       cancel-in-progress: false
     environment: ghcr
     permissions:
-      contents: read
-      actions: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,12 +65,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: verified-image
-      - name: Require owner approval and push only the verified image
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+      - name: Verify public corresponding source before pushing the tested image
         env:
-          SOURCE_BASE_URL: ${{ vars.SOURCE_BASE_URL }}
-          DISTRIBUTION_SHA: ${{ vars.DISTRIBUTION_SHA }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          TESTED_SHA256: ${{ needs.verify.outputs.sha256 }}
           TESTED_ID: ${{ needs.verify.outputs.image_id }}
           GH_TOKEN: ${{ github.token }}
         run: python3 publish.py

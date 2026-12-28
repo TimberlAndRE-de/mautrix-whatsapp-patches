@@ -11,7 +11,12 @@ Tell everyone affected on **both** networks, including linked-device users,
 group members and new participants. Explain who can read the archive, access
 controls, retention period, backup handling and how to request removal. Give
 the exact version-matched anonymous source URL and checksum from [BUILD.md](BUILD.md).
-Verify the download as an ordinary user. Record that notice was delivered
+Read the org.opencontainers.image.documentation label of the approved
+image by digest. Match candidate.json against the pulled image ID, revision
+and version. Share the permanent release page, direct source.tar.gz URL and
+SHA256SUMS including runtime sources. Verify downloads without signing in.
+Keep the offer prominent for new users and switch it with the running digest
+on upgrade or rollback. A missing or mismatched release blocks deployment. Record that notice was delivered
 without collecting message contents. Use only consenting test participants
 and synthetic fixtures. If notice or consent for testing is missing, stop.
 The setting affects the whole bridge. Use a dedicated test login and rooms.

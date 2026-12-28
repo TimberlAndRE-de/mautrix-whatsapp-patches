@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     (cd wa && go mod vendor -o /src/wa/vendor)
 COPY recipe/ recipe/
 RUN cmp recipe/LICENSE wa/LICENSE && test -s wa/vendor/modules.txt && test -s recipe/NOTICES.md && \
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf /source.tar wa mx recipe upstream.lock.json verify.sh && \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf /source.tar wa mx recipe upstream.lock.json verify.sh -C /usr/local go/src go/LICENSE go/PATENTS go/VERSION && \
     gzip -n /source.tar
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
