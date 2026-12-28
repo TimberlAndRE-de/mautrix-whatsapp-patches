@@ -33,7 +33,8 @@ def prepare(name, source):
     sha = source["commit"]
     git("init", "-q", "--object-format=sha1")
     git("fetch", "--depth=1", "--no-tags", source["repository"],
-        "refs/tags/" + source["version"] if name == "mx" else sha)
+        "refs/tags/" + source["version"] if name == "mx" else
+        "refs/tags/" + source["release_tag"] if "release_tag" in source else sha)
     git("checkout", "-q", "--detach", "FETCH_HEAD")
     if git("rev-parse", "HEAD").decode().strip() != sha:
         sys.exit("Unexpected commit")
@@ -42,12 +43,23 @@ def prepare(name, source):
     patch = patches / (name + ".patch")
     git("apply", "--check", "--index", "--whitespace=error-all", str(patch))
     git("apply", "--index", "--whitespace=error-all", str(patch))
-    if git("diff", "--cached", "--full-index", "--no-ext-diff", "--no-color", "--default-prefix") != patch.read_bytes():
+    actual = git("diff", "--cached", "--full-index", "--no-ext-diff", "--no-color", "--default-prefix")
+    expected = patch.read_bytes()
+    if actual != expected:
+        for section in expected.split(b"diff --git ")[1:]:
+            if section not in actual:
+                print(name, "patch drift:", section.splitlines()[0].decode(), file=sys.stderr)
         sys.exit("Noncanonical or shifted patch")
     print(name, sha)
 
 
 mx = lock["mautrix_go"]
+if "release_tag" in lock["whatsapp"]:
+    from tracker import proposal
+    wa = lock["whatsapp"]
+    if proposal(dict(tag=wa["release_tag"], commit=wa["commit"], version=wa["version"],
+                     go_commit=mx["commit"], go_version=mx["version"]))["whatsapp"] != wa:
+        sys.exit("Inconsistent stable pin")
 prepare("mx", mx)
 prepare("wa", lock["whatsapp"])
 mod = dest / "wa/go.mod"

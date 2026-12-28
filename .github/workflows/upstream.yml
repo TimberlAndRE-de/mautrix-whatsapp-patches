@@ -1,0 +1,73 @@
+name: Check stable WhatsApp releases
+on:
+  schedule:
+    - cron: '17 6 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-upstream
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main' && github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      status: ${{ steps.scan.outputs.status }}
+      candidate: ${{ steps.scan.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: scan
+        run: python3 tracker.py
+
+  compatibility:
+    needs: discover
+    if: needs.discover.outputs.status == 'new'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      stage: ${{ steps.check.outputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Stage candidate only in disposable checkout
+        env:
+          CANDIDATE: ${{ needs.discover.outputs.candidate }}
+        run: |
+          python3 tracker.py stage
+          git add upstream.lock.json
+          git -c user.name=compatibility -c user.email=checks@example.invalid commit -m 'Local compatibility test'
+      - id: check
+        uses: ./.github/actions/verify
+
+  report:
+    needs: [discover, compatibility]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      github.repository == 'TimberlAndRE-de/mautrix-whatsapp-patches' &&
+      (needs.discover.result == 'failure' || needs.discover.outputs.status == 'new')
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reconstruct lock from discovery only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.discover.outputs.status }}
+          CANDIDATE: ${{ needs.discover.outputs.candidate }}
+          RESULT: ${{ needs.compatibility.result }}
+          STAGE: ${{ needs.compatibility.outputs.stage }}
+        run: python3 report_upstream.py

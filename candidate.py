@@ -15,7 +15,9 @@ TAG = LOCK["proposed_image_tag"]
 IMAGE = f"ghcr.io/{PACKAGE}:{TAG}"
 BIN = "/usr/bin/mautrix-whatsapp"
 SHARE = "/usr/share/mautrix-whatsapp"
-RECIPE = ("Dockerfile", "builder.lock", "runtime.lock", "notices.sha256", "NOTICES.md",
+RECIPE = ("LICENSE", "source_offer.py", "UPSTREAM.md", "DEPLOY.md", "tracker.py", "report_upstream.py",
+          "test_tracker.py", "rehearse.py", ".github/actions/verify/action.yml",
+          ".github/workflows/upstream.yml", "Dockerfile", "builder.lock", "runtime.lock", "notices.sha256", "NOTICES.md",
           "LICENSE.md", "prepare.py", "verify.sh", "upstream.lock.json", "candidate.py",
           "patches/mx.patch", "patches/wa.patch", "ARCHIVE.md", "BUILD.md",
           "pending.py", "test_pending.py", "check_postgres.py", "check_checkout.py",
@@ -40,7 +42,7 @@ def labels():
     rev = LOCK["patch_revision"]
     require(LOCK["platforms"] == ["linux/amd64"] and
             TAG == wa["version"].removeprefix("v").replace("+", "-") + f"-p{rev}" and
-            wa["version"].endswith(wa["commit"][:8]), "Inconsistent lock")
+            (wa["version"].endswith(wa["commit"][:8]) or wa.get("release_tag")), "Inconsistent lock")
     return {
         "org.opencontainers.image.source": f"https://github.com/{REPO}",
         "org.opencontainers.image.revision": output("git", "rev-parse", "HEAD"),
@@ -86,6 +88,8 @@ def check_source(path):
         for name in RECIPE:
             require(read("recipe/" + name) == (ROOT / name).read_bytes().replace(b"\r\n", b"\n"),
                     f"Recipe mismatch: {name}")
+        require(read("recipe/LICENSE") == read("wa/LICENSE"), "Project license mismatch")
+        require(json.loads(read("upstream.lock.json")) == LOCK, "Archive lock mismatch")
         notices = (ROOT / "notices.sha256").read_text().splitlines()
         require({line.split()[1] for line in notices} ==
                 {"wa/LICENSE", "wa/LICENSE.exceptions", "mx/LICENSE"}, "Incomplete notice inventory")

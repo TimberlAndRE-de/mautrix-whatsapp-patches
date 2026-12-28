@@ -3,11 +3,12 @@
 Development package for [#1](../../issues/1), [#2](../../issues/2),
 [#3](../../issues/3) and [#4](../../issues/4). No installation approval or image.
 
-Before enabling, notify every bridge user and affected participant. Suggested notice:
+Before activation or any live test, follow the [participant and source notice procedure](DEPLOY.md). Suggested notice for all affected participants:
 
 > Matrix keeps uploaded WhatsApp view-once photos and other bridged media
 > accessible after viewing. WhatsApp deletion and disappearing timers do not
 > erase the Matrix archive. Only send content here if you accept this retention.
+> Download the exact modified source free of charge at [insert verified source URL].
 
 Set this in the existing network section and restart after the offline checks below.
 
