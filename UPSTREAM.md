@@ -39,7 +39,7 @@ For the original development lock the exact commit remains the build input.
    is left alone. A partial branch is reused only when its one change is the
    expected lock. A conflict requires human review.
 3. Failures produce a bot issue with immutable IDs when available, dependency
-   comparison, patch paths, failing stage and run logs. Inspect the log for
+   comparison, changed WhatsApp targets, patch paths, failing stage and run logs. Inspect the log for
    the particular hunk, test or network error. Open reports are updated by
    marker per candidate. Unresolved discovery failures share one marker.
    Closed reports are respected. Close a recovered issue manually. Runs are

@@ -107,7 +107,9 @@ class PublicationTests(unittest.TestCase):
     def test_registry_gate(self):
         def error(status, code):
             data = json.dumps({"errors": [{"code": code}]}).encode()
-            return HTTPError("registry", status, "", {}, io.BytesIO(data))
+            err = HTTPError("registry", status, "", {}, io.BytesIO(data))
+            self.addCleanup(err.close)
+            return err
 
         for response in (io.BytesIO(), error(403, "DENIED"), error(404, "UNKNOWN"), error(500, "ERROR")):
             with patch("publish.urlopen", side_effect=[io.BytesIO(b'{"token":"test"}'), response]):

@@ -1,4 +1,5 @@
 """Report only trusted discovery metadata and the isolated job's outcome."""
+import base64
 import json
 import os
 import re
@@ -52,7 +53,6 @@ def propose(info, main, details):
         compare = api(f"compare/{main}...{branch}")
         require(compare["status"] == "ahead" and compare["ahead_by"] == 1 and
                 [f["filename"] for f in compare["files"]] == [path], "Branch conflict")
-        import base64
         require(base64.b64decode(api(f"contents/{path}?ref={branch}")["content"])
                 == content.encode(), "Unexpected existing lock")
     else:
@@ -88,6 +88,11 @@ def report(env):
                f"{info.get('go_version', 'unknown')} ({info.get('go_commit', 'unresolved')})\n\n"
                "Patch targets under wa and mx (see logs for failing hunks):\n" +
                "\n".join("- `" + path + "`" for path in paths) + f"\n\n[Check logs]({run})")
+    if "changed" in info:
+        changed = sorted(set(paths).intersection(info["changed"]))
+        details += ("\n\nChanged WhatsApp patch targets: " + (", ".join(changed) or "none") +
+                    f"\n\n[Upstream changes including go.mod and go.sum](https://github.com/mautrix/whatsapp/compare/"
+                    f"{LOCK['whatsapp']['commit']}...{info['commit']})")
     if status == "new" and env["RESULT"] == "success":
         return propose(info, main, details)
     category = status if status != "new" else env.get("STAGE", "")

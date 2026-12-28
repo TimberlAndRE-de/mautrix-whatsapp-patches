@@ -22,7 +22,9 @@ The setting affects the whole bridge. Use a dedicated test login and rooms.
 > Matrix room access, manual deletion and server retention still apply.
 > Contact [operator] about removal. Free source for this build: [URL and SHA-256].
 
-With disable_view_once true the bridge posts a notice instead of uploading
+Check the existing setting before activation. Its default is false, so an
+unchanged configuration can include these uploads. Set it to true when
+view-once uploads are excluded. With disable_view_once true the bridge posts a notice instead of uploading
 new view-once media. Keep that explicit choice unless a change is authorized.
 Matrix-native limited views keep their normal controls. Direct media is a
 remote reference and may stop working. Switching modes does not import old
@@ -155,8 +157,10 @@ docker run --rm --network none --entrypoint /usr/bin/mautrix-whatsapp "$CANDIDAT
 printf 'services:\n  %s:\n    image: "%s"\n' "$SVC" "$CANDIDATE" > "$B/pin.yaml"
 dc() { docker compose -f "$BASE" -f "$B/pin.yaml" "$@"; }
 yq -i '.network.preserve_messages = true' "$DATA/config.yaml"
-# Only for the approved inclusive archive
-yq -i '.network.disable_view_once = false' "$DATA/config.yaml"
+# Opt in to view-once uploads separately by setting INCLUDE_VIEW_ONCE=yes
+if [[ ${INCLUDE_VIEW_ONCE:-no} == yes ]]; then
+    yq -i '.network.disable_view_once = false' "$DATA/config.yaml"
+fi
 cmp "$DATA/registration.yaml" "$B/probe/registration.yaml"
 dc up -d --no-deps --no-build --pull never "$SVC"
 test "$(docker inspect -f '{{.Image}}' "$(dc ps -q "$SVC")")" = "$(docker image inspect -f '{{.Id}}' "$CANDIDATE")"

@@ -43,7 +43,12 @@ def prepare(name, source):
     patch = patches / (name + ".patch")
     git("apply", "--check", "--index", "--whitespace=error-all", str(patch))
     git("apply", "--index", "--whitespace=error-all", str(patch))
-    if git("diff", "--cached", "--full-index", "--no-ext-diff", "--no-color", "--default-prefix") != patch.read_bytes():
+    actual = git("diff", "--cached", "--full-index", "--no-ext-diff", "--no-color", "--default-prefix")
+    expected = patch.read_bytes()
+    if actual != expected:
+        for section in expected.split(b"diff --git ")[1:]:
+            if section not in actual:
+                print(name, "patch drift:", section.splitlines()[0].decode(), file=sys.stderr)
         sys.exit("Noncanonical or shifted patch")
     print(name, sha)
 

@@ -69,8 +69,9 @@ tar -tzf source.tar.gz
 For local review, source_offer.py extracts the archive and SHA256SUMS into a
 new work/source directory. Keep a digest-to-source-URL record for each
 published image. Retain all historical URLs and the license texts even after
-rollback. See [LICENSE.md](LICENSE.md) before distribution. The program version remains
-v26.12+dev.a9431b77. The patch revision p1 belongs to the image tag.
+rollback. See [LICENSE.md](LICENSE.md) before distribution. The initial binary reports
+v26.12+dev.a9431b77. Stable candidates use the checked tag and version from
+their lock. Patch revisions belong to the image tag.
 
 ## Manual GHCR gate
 

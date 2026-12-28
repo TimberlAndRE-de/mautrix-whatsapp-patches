@@ -102,6 +102,10 @@ def discover(info):
         old = tuple(map(int, LOCK["whatsapp"]["version"][1:].split("+")[0].split(".")))
         if new <= (old + (0,))[:3]:
             return "older"
+        targets = {line[6:] for line in (ROOT / "patches/wa.patch").read_text().splitlines()
+                   if line.startswith("+++ b/")}
+        changed = git("diff", "--name-only", base, head, "--", *sorted(targets), cwd=tree)
+        info["changed"] = sorted(targets.intersection(changed.splitlines()))
         mod = git("show", head + ":go.mod", cwd=tree)
         source = git("show", head + ":cmd/mautrix-whatsapp/main.go", cwd=tree)
     dep = re.findall(r"(?m)^\s*maunium\.net/go/mautrix\s+(\S+)", mod)

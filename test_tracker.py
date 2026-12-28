@@ -44,8 +44,10 @@ class Discovery(unittest.TestCase):
         with patch("tracker.releases", return_value=[release("v0.9912.0")]), patch(
                 "tracker.resolve", side_effect=["a"*40, "b"*40]), patch(
                 "tracker.git", side_effect=["", "", original["whatsapp"]["commit"],
+                                            "pkg/connector/handlewhatsapp.go",
                                             "maunium.net/go/mautrix v0.35.0", 'Version: "99.12",']):
             self.assertEqual(tracker.discover(info), "new")
+        self.assertEqual(info["changed"], ["pkg/connector/handlewhatsapp.go"])
         lock = tracker.proposal(info)
         self.assertEqual(lock["proposed_image_tag"], "99.12-p1")
         self.assertEqual(lock["mautrix_go"]["commit"], "b"*40)
