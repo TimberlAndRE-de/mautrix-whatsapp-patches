@@ -6,6 +6,8 @@ A small, independent patch set for [mautrix-whatsapp](https://github.com/mautrix
 
 See the [build, test and offline migration guide](ARCHIVE.md) before enabling or disabling retention. Inform all users before enabling it. The patched bridge refuses to disable archive mode while protected jobs remain. An older binary can immediately redact overdue messages. Require the offline preflight before rollback.
 
+See [Project history and decisions](PROJECT_HISTORY.md) for the rationale, first live test and next-update checklist.
+
 ## Scope
 
 - Opt-in archive mode (`network.preserve_messages: true`; off by default).
@@ -20,7 +22,7 @@ Messages must already have reached Matrix; unavailable media and previously reda
 
 ## Baseline
 
-The initial development target is [mautrix-whatsapp a9431b77](https://github.com/mautrix/whatsapp/commit/a9431b77bcd0c920e078443065581a9c0191d645), using mautrix/go v0.34.0. Proposed first image tag: `26.12-dev.a9431b77-p1`.
+The initial development target is [mautrix-whatsapp a9431b77](https://github.com/mautrix/whatsapp/commit/a9431b77bcd0c920e078443065581a9c0191d645), using mautrix/go v0.34.0. First published image: [26.12-dev.a9431b77-p1](https://github.com/TimberlAndRE-de/mautrix-whatsapp-patches/releases/tag/26.12-dev.a9431b77-p1).
 
 ## Approach
 
